@@ -192,7 +192,10 @@ struct WebView: PageRepresentable {
         guard context.coordinator.loaded != url else { return }
         context.coordinator.loaded = url
         context.coordinator.retries = Coordinator.maxRetries
-        view.load(URLRequest(url: url))
+        // Before iOS 26 the page goes through LocalhostProxy, so it waits
+        // for the proxy to be listening.
+        let url = url
+        LocalhostProxy.shared.whenReady { view.load(URLRequest(url: url)) }
     }
 }
 
@@ -260,9 +263,12 @@ public struct PortPage: View {
                 // it, WebKit lost the room above the buttons once it closed.
                 .ignoresSafeArea(edges: [.top, .bottom])
                 // Behind the buttons, a frosted strip: the page shows through
-                // it, but a tap there is the strip's, not the page's.
+                // it, but a tap there is the strip's, not the page's. Only
+                // from iOS 26, where the buttons float over the page; before
+                // that the bar of buttons has a background of its own, and
+                // the strip showed as a grey band above it.
                 .overlay(alignment: .bottom) {
-                    if covered > 0, !typing {
+                    if #available(iOS 26, *), covered > 0, !typing {
                         Rectangle()
                             .fill(.ultraThinMaterial)
                             .frame(height: covered)
