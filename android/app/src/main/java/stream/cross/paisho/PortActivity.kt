@@ -16,8 +16,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 
 /**
- * A peer's page, full screen with the system bars hidden; swipe from an edge
- * to show them for a moment. The page opens over http at the address its port
+ * A peer's page, under the top bar, with the navigation bar hidden. The page opens over http at the address its port
  * is bound to on this device. The app cannot tell from the port whether the
  * peer serves TLS, so when http fails it tries once more over https, as the
  * iOS app does.
@@ -62,11 +61,12 @@ class PortActivity : Activity() {
         web.loadUrl(opened.toString())
     }
 
+    // The top bar stays, so the Penstar's dropdown (and its screenshot
+    // button) is a tap away; only the bottom navigation bar is hidden.
     private fun hideBars() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            window.setDecorFitsSystemWindows(false)
             window.insetsController?.let {
-                it.hide(WindowInsets.Type.systemBars())
+                it.hide(WindowInsets.Type.navigationBars())
                 it.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             }
         }
