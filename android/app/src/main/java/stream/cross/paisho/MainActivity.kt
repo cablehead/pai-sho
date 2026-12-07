@@ -2,6 +2,7 @@ package stream.cross.paisho
 
 import android.Manifest
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
@@ -9,6 +10,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.text.InputType
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
@@ -77,6 +79,18 @@ class MainActivity : Activity() {
         column.addView(probeToggle)
         probeLog = text("", 14f).apply { typeface = Typeface.MONOSPACE }
         column.addView(probeLog)
+
+        // Opens Android's Developer options, where Wireless debugging is
+        // switched on.
+        val developer = Button(this).apply { text = "Open Developer options" }
+        developer.setOnClickListener {
+            try {
+                startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
+            } catch (e: ActivityNotFoundException) {
+                status.text = "Developer options did not open: ${e.message}"
+            }
+        }
+        column.addView(developer)
 
         column.addView(text("Peers", 22f).apply { setPadding(0, pad, 0, 0) })
         peersBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
