@@ -959,6 +959,7 @@ async fn a_rename_by_accept_moves_the_dns_name() {
         .request(Request::Accept {
             handle: a.key(),
             name: Some("laptop".into()),
+            wait: false,
         })
         .await
     {
@@ -994,6 +995,7 @@ async fn an_old_surface_name_becomes_the_peers_name() {
         .request(Request::Accept {
             handle: invite,
             name: None,
+            wait: false,
         })
         .await
     {
