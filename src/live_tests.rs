@@ -714,6 +714,67 @@ async fn a_joined_peer_reconnects_without_its_code() {
     );
 }
 
+/// A daemon started again with the same `--accept` leaves out the code it got
+/// in with: it dials by key, and the inviter keeps it rather than refusing the
+/// spent code and forgetting it.
+#[tokio::test]
+async fn a_restart_with_the_used_invitation_stays_in() {
+    let (a, b) = pair(IpAddr::V4(Ipv4Addr::LOCALHOST)).await;
+    let (a_key, b_key) = (a.key(), b.key());
+    let invite = match a
+        .request(Request::Invite {
+            key: None,
+            name: Some("b".to_string()),
+            expose: vec![],
+        })
+        .await
+    {
+        Response::Invite(i) => i,
+        other => panic!("expected an invitation, got {:?}", other),
+    };
+    match b
+        .request(Request::Accept {
+            wait: true,
+            handle: invite.clone(),
+            name: Some("a".to_string()),
+        })
+        .await
+    {
+        Response::Accepted(Accepted::Joined { .. }) => {}
+        other => panic!("expected joined, got {:?}", other),
+    }
+    until(20, || sees_online(&a, &b_key, "b")).await;
+
+    let b = restart(b, &[&a], false).await;
+    match b
+        .request(Request::Accept {
+            wait: false,
+            handle: invite,
+            name: None,
+        })
+        .await
+    {
+        Response::Ok => {}
+        other => panic!("accept failed: {:?}", other),
+    }
+    until(20, || sees_online(&b, &a_key, "a")).await;
+    until(20, || sees_online(&a, &b_key, "b")).await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let Response::List(list) = a.request(Request::List).await else {
+        panic!("list failed");
+    };
+    assert!(
+        list.peers.iter().any(|p| p.key == b_key),
+        "a forgot b: {:?}",
+        list.peers
+    );
+    assert!(
+        !list.refused.iter().any(|r| r.key == b_key),
+        "{:?}",
+        list.refused
+    );
+}
+
 #[tokio::test]
 async fn an_unnamed_peer_still_gets_a_name() {
     let port = echo_server().await;
