@@ -6,13 +6,17 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.res.Resources
 import android.graphics.Color
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.media.AudioManager
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.Uri
 import android.net.http.SslError
+import android.net.wifi.WifiManager
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
@@ -25,6 +29,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.webkit.SslErrorHandler
@@ -35,8 +40,9 @@ import android.webkit.WebViewClient
 
 /**
  * A peer's page, full screen under a slim header of the app's own: Reload on
- * the left; the Wi-Fi, the time and the battery on the right, which open the
- * system's dropdown when tapped. Android's own bars are hidden. The page opens over http at the address its port
+ * the left; the time, the ringer, the Wi-Fi and the battery on the right,
+ * drawn with the system's own top bar icons, which open the system's dropdown
+ * when tapped. Android's own bars are hidden. The page opens over http at the address its port
  * is bound to on this device. The app cannot tell from the port whether the
  * peer serves TLS, so when http fails it tries once more over https, as the
  * iOS app does.
@@ -48,9 +54,16 @@ class PortActivity : Activity() {
 
     private lateinit var opened: Uri
     private var retried = false
-    private lateinit var status: TextView
+    private lateinit var clock: TextView
+    private lateinit var ringer: ImageView
+    private lateinit var wifiIcon: ImageView
+    private lateinit var wifiWords: TextView
+    private lateinit var percent: TextView
+    private lateinit var batteryIcon: ImageView
     private var wifi = false
+    private var wifiLevel = 4
     private var battery = -1
+    private var charging = false
     private val main = Handler(Looper.getMainLooper())
 
     private val ticks = object : BroadcastReceiver() {
@@ -59,6 +72,7 @@ class PortActivity : Activity() {
                 val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
                 val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
                 if (level >= 0 && scale > 0) battery = level * 100 / scale
+                charging = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1) == BatteryManager.BATTERY_STATUS_CHARGING
             }
             showStatus()
         }
@@ -66,7 +80,9 @@ class PortActivity : Activity() {
 
     private val network = object : ConnectivityManager.NetworkCallback() {
         override fun onCapabilitiesChanged(n: Network, caps: NetworkCapabilities) {
-            main.post { wifi = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI); showStatus() }
+            @Suppress("DEPRECATION")
+            val level = WifiManager.calculateSignalLevel(caps.signalStrength, 5)
+            main.post { wifi = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI); wifiLevel = level; showStatus() }
         }
         override fun onLost(n: Network) { main.post { wifi = false; showStatus() } }
     }
@@ -114,6 +130,7 @@ class PortActivity : Activity() {
             addAction(Intent.ACTION_TIME_TICK)
             addAction(Intent.ACTION_TIME_CHANGED)
             addAction(Intent.ACTION_BATTERY_CHANGED)
+            addAction(AudioManager.RINGER_MODE_CHANGED_ACTION)
         })
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(network)
         showStatus()
@@ -146,13 +163,29 @@ class PortActivity : Activity() {
             setPadding(dp(12), dp(10), dp(12), dp(10))
             setOnClickListener { retried = false; web.reload() }
         }
-        status = TextView(this).apply {
-            setTextColor(Color.BLACK)
-            textSize = 16f
-            gravity = Gravity.END
+        fun words() = TextView(this).apply { setTextColor(Color.BLACK); textSize = 16f }
+        fun icon() = ImageView(this).apply { adjustViewBounds = true }
+        clock = words()
+        ringer = icon()
+        wifiIcon = icon()
+        wifiWords = words()
+        percent = words()
+        batteryIcon = icon()
+        val status = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(12), dp(10), dp(12), dp(10))
             setOnClickListener { openDropdown() }
         }
+        val gap = dp(8)
+        fun add(v: View, height: Int = LinearLayout.LayoutParams.WRAP_CONTENT) =
+            status.addView(v, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, height).apply { marginStart = gap })
+        add(clock)
+        add(ringer, dp(20))
+        add(wifiIcon, dp(18))
+        add(wifiWords)
+        add(percent)
+        add(batteryIcon, dp(13))
         bar.addView(reload)
         bar.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
         bar.addView(status)
@@ -165,10 +198,40 @@ class PortActivity : Activity() {
     }
 
     private fun showStatus() {
-        if (!::status.isInitialized) return
-        val time = DateFormat.getTimeFormat(this).format(System.currentTimeMillis())
-        val parts = listOf(if (wifi) "Wi-Fi" else "No Wi-Fi", time) + (if (battery >= 0) listOf("$battery%") else emptyList())
-        status.text = parts.joinToString("   ")
+        if (!::clock.isInitialized) return
+        clock.text = DateFormat.getTimeFormat(this).format(System.currentTimeMillis())
+        val ring = when (getSystemService(AudioManager::class.java).ringerMode) {
+            AudioManager.RINGER_MODE_SILENT -> systemIcon("com.android.systemui", "stat_sys_ringer_silent")
+            AudioManager.RINGER_MODE_VIBRATE -> systemIcon("com.android.systemui", "stat_sys_ringer_vibrate")
+            else -> null
+        }
+        show(ringer, ring?.apply { setTint(Color.BLACK) })
+        val wedge = if (wifi) systemIcon("android", "ic_wifi_signal_${wifiLevel.coerceIn(0, 4)}")?.apply { setTint(Color.BLACK) } else null
+        show(wifiIcon, wedge)
+        wifiWords.text = if (wifi) "Wi-Fi" else "No Wi-Fi"
+        wifiWords.visibility = if (wedge == null) View.VISIBLE else View.GONE
+        percent.text = if (battery >= 0) "$battery%" else ""
+        val cell = if (battery < 0) null
+            else if (charging) systemIcon("com.android.systemui", "battery_charging")
+            else systemIcon("com.android.systemui", "battery_meter_drawable")?.apply { level = battery * 100 }
+        show(batteryIcon, cell)
+    }
+
+    private fun show(view: ImageView, icon: Drawable?) {
+        view.setImageDrawable(icon)
+        view.visibility = if (icon == null) View.GONE else View.VISIBLE
+    }
+
+    // One of the system's own top bar icons, by name: Android's Wi-Fi wedges,
+    // or the ringer and battery of the system's top bar. A system without
+    // the name gives null, and the header keeps to words.
+    private fun systemIcon(pkg: String, name: String): Drawable? = try {
+        val from = if (pkg == "android") this else createPackageContext(pkg, 0)
+        val res = if (pkg == "android") Resources.getSystem() else from.resources
+        val id = res.getIdentifier(name, "drawable", pkg)
+        if (id == 0) null else res.getDrawable(id, from.theme).mutate()
+    } catch (e: Exception) {
+        null
     }
 
     // Android's call to open the dropdown, its settings panel rather than
