@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Build
@@ -12,6 +13,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.text.InputType
+import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.Button
@@ -36,6 +38,7 @@ class MainActivity : Activity() {
     private lateinit var probeLine: TextView
     private lateinit var probeToggle: Button
     private lateinit var probeLog: TextView
+    private lateinit var photos: Button
     private var shown: List<Peer>? = null
     private var shownProbe: Pair<Boolean, List<String>>? = null
 
@@ -92,6 +95,12 @@ class MainActivity : Activity() {
         }
         column.addView(developer)
 
+        // Lets Probe read the photos on this device, screenshots among them.
+        // Shown until the permission is granted.
+        photos = Button(this).apply { text = "Let Probe read photos" }
+        photos.setOnClickListener { requestPermissions(arrayOf(photoPermission()), 2) }
+        column.addView(photos)
+
         column.addView(text("Peers", 22f).apply { setPadding(0, pad, 0, 0) })
         peersBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         column.addView(peersBox)
@@ -146,7 +155,12 @@ class MainActivity : Activity() {
         main.removeCallbacks(refresh)
     }
 
+    private fun photoPermission() =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) Manifest.permission.READ_MEDIA_IMAGES else Manifest.permission.READ_EXTERNAL_STORAGE
+
     private fun showProbe() {
+        val granted = checkSelfPermission(photoPermission()) == PackageManager.PERMISSION_GRANTED
+        photos.visibility = if (granted) View.GONE else View.VISIBLE
         val now = ProbeService.running to ProbeService.recent(5)
         if (now == shownProbe) return
         shownProbe = now
