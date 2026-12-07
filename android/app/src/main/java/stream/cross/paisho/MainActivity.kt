@@ -1,8 +1,11 @@
 package stream.cross.paisho
 
+import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.Typeface
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -14,13 +17,13 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import java.io.File
 import java.util.concurrent.Executors
 
 /**
  * Runs the pai-sho process, takes up invitations, and lists each peer with
- * the ports it shares. Tapping a port opens its page full screen. Plain
- * black on white, with nothing that animates, for an e-ink screen.
+ * the ports it shares. Tapping a port opens its page full screen. Starts and
+ * stops Probe (ProbeService), and grants its port to a peer. Plain black on
+ * white, with nothing that animates, for an e-ink screen.
  */
 class MainActivity : Activity() {
     private val worker = Executors.newSingleThreadExecutor()
@@ -28,7 +31,11 @@ class MainActivity : Activity() {
     private lateinit var daemon: Daemon
     private lateinit var status: TextView
     private lateinit var peersBox: LinearLayout
+    private lateinit var probeLine: TextView
+    private lateinit var probeToggle: Button
+    private lateinit var probeLog: TextView
     private var shown: List<Peer>? = null
+    private var shownProbe: Pair<Boolean, List<String>>? = null
 
     private val refresh = object : Runnable {
         override fun run() {
@@ -39,10 +46,8 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val base = File(filesDir, "pai-sho").apply { mkdirs() }
-        val socket = File(base, "pai-sho.sock").path
-        daemon = Daemon(socket)
-        val code = Native.start("127.0.0.1", socket, File(base, "key").path)
+        daemon = Daemon(Paisho.socket(this))
+        val code = Paisho.start(this)
 
         val pad = (16 * resources.displayMetrics.density).toInt()
         val column = LinearLayout(this).apply {
@@ -53,6 +58,25 @@ class MainActivity : Activity() {
         column.addView(text("Pai Sho", 28f))
         status = text(if (code == 0 || code == -2) "Starting" else "pai-sho did not start ($code)", 16f)
         column.addView(status)
+
+        column.addView(text("Probe", 22f).apply { setPadding(0, pad, 0, 0) })
+        probeLine = text("", 16f)
+        column.addView(probeLine)
+        probeToggle = Button(this)
+        probeToggle.setOnClickListener {
+            if (ProbeService.running) {
+                startService(Intent(this, ProbeService::class.java).setAction(ProbeService.STOP))
+            } else {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+                }
+                startForegroundService(Intent(this, ProbeService::class.java))
+            }
+            main.postDelayed({ showProbe() }, 500)
+        }
+        column.addView(probeToggle)
+        probeLog = text("", 14f).apply { typeface = Typeface.MONOSPACE }
+        column.addView(probeLog)
 
         column.addView(text("Peers", 22f).apply { setPadding(0, pad, 0, 0) })
         peersBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -108,7 +132,21 @@ class MainActivity : Activity() {
         main.removeCallbacks(refresh)
     }
 
+    private fun showProbe() {
+        val now = ProbeService.running to ProbeService.recent(5)
+        if (now == shownProbe) return
+        shownProbe = now
+        probeLine.text = if (now.first) {
+            "On, at port ${ProbeService.PORT}. A peer you give Probe to can run scripts in Pai Sho."
+        } else {
+            "Off"
+        }
+        probeToggle.text = if (now.first) "Stop Probe" else "Start Probe"
+        probeLog.text = now.second.joinToString("\n")
+    }
+
     private fun load() {
+        showProbe()
         worker.execute {
             val result = try {
                 Result.success(daemon.list())
@@ -134,6 +172,23 @@ class MainActivity : Activity() {
         }
         for (peer in peers) {
             peersBox.addView(text("${peer.title}, ${if (peer.online) "online" else "offline"}", 18f))
+            val has = ProbeService.PORT in peer.granted
+            val grant = Button(this).apply { text = if (has) "Take Probe from ${peer.title}" else "Give Probe to ${peer.title}" }
+            grant.setOnClickListener {
+                worker.execute {
+                    val result = try {
+                        if (has) daemon.unexpose(ProbeService.PORT, peer.key) else daemon.expose(ProbeService.PORT, peer.key)
+                        null
+                    } catch (e: Exception) {
+                        e.message ?: "pai-sho refused"
+                    }
+                    main.post {
+                        result?.let { status.text = it }
+                        load()
+                    }
+                }
+            }
+            peersBox.addView(grant)
             for (port in peer.ports) {
                 val address = peer.address(port)
                 val open = Button(this).apply {

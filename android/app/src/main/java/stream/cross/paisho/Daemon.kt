@@ -12,6 +12,8 @@ data class Peer(
     val ports: List<Int>,
     /** Where each port listens on this device, as `ip:port`. */
     val boundAt: Map<Int, String>,
+    /** This device's ports granted to the peer. */
+    val granted: Set<Int> = emptySet(),
 ) {
     val title: String get() = if (!name.isNullOrEmpty()) name else key.take(8)
 
@@ -28,7 +30,11 @@ class Daemon(private val socketPath: String) {
     fun list(): List<Peer> {
         val reply = exchange("\"List\"")
         reply.optString("Error").takeIf { it.isNotEmpty() }?.let { throw DaemonError(it) }
-        val rows = reply.getJSONObject("List").getJSONArray("peers")
+        val list = reply.getJSONObject("List")
+        val rows = list.getJSONArray("peers")
+        val grants = list.optJSONArray("grants")
+        val granted = (0 until (grants?.length() ?: 0)).map { grants!!.getJSONObject(it) }
+            .groupBy({ it.getString("to") }, { it.getInt("port") })
         val peers = (0 until rows.length()).map { i ->
             val row = rows.getJSONObject(i)
             val ports = row.optJSONArray("they_expose")
@@ -42,6 +48,7 @@ class Daemon(private val socketPath: String) {
                     val entry = bound!!.getJSONObject(it)
                     entry.getInt("port") to entry.getString("at")
                 },
+                granted = granted[row.getString("key")].orEmpty().toSet(),
             )
         }
         return peers.sortedWith(compareBy({ !it.online }, { it.title.lowercase() }))
@@ -53,6 +60,17 @@ class Daemon(private val socketPath: String) {
         if (trimmed.isEmpty()) throw DaemonError("Paste an invitation.")
         val body = JSONObject().put("handle", trimmed).put("name", name?.takeIf { it.isNotBlank() } ?: JSONObject.NULL)
         expectOk(JSONObject().put("Accept", body).toString())
+    }
+
+    /** Grant this device's `port` to the peer with `key`. */
+    fun expose(port: Int, key: String) {
+        val to = org.json.JSONArray().put(key)
+        expectOk(JSONObject().put("Expose", JSONObject().put("port", port).put("to", to).put("all", false)).toString())
+    }
+
+    /** Take back the peer's grant of `port`. */
+    fun unexpose(port: Int, key: String) {
+        expectOk(JSONObject().put("Unexpose", JSONObject().put("port", port).put("to", key)).toString())
     }
 
     private fun expectOk(line: String) {

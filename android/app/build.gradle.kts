@@ -11,8 +11,8 @@ android {
         applicationId = "stream.cross.paisho"
         minSdk = 29
         targetSdk = 35
-        versionCode = 6
-        versionName = "0.6"
+        versionCode = 7
+        versionName = "0.7"
         ndk { abiFilters += "arm64-v8a" }
     }
 
@@ -30,4 +30,11 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
+}
+
+dependencies {
+    // Probe: a JavaScript engine that runs on Android, interpreted, and a
+    // way past Android's block on hidden APIs.
+    implementation("org.mozilla:rhino:1.7.15")
+    implementation("org.lsposed.hiddenapibypass:hiddenapibypass:6.1")
 }
