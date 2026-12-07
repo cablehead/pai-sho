@@ -39,8 +39,8 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 
 /**
- * A peer's page, full screen under a slim header of the app's own: Reload on
- * the left; the time, the ringer, the Wi-Fi and the battery on the right,
+ * A peer's page, full screen under a slim header of the app's own: a reload
+ * button on the left; the time, the ringer, the Wi-Fi and the battery on the right,
  * drawn with the system's own top bar icons, which open the system's dropdown
  * when tapped. Android's own bars are hidden. The page opens over http at the address its port
  * is bound to on this device. The app cannot tell from the port whether the
@@ -156,10 +156,11 @@ class PortActivity : Activity() {
         bar.gravity = Gravity.CENTER_VERTICAL
         bar.background = GradientDrawable().apply { setColor(Color.WHITE) }
         bar.setPadding(dp(4), 0, dp(4), 0)
-        val reload = TextView(this).apply {
-            text = "Reload"
-            setTextColor(Color.BLACK)
-            textSize = 16f
+        // Reload is Android's sync arrows, the cycle Probe's notification
+        // shows in the system's top bar.
+        val reload = ImageView(this).apply {
+            setImageDrawable(getDrawable(android.R.drawable.stat_notify_sync_noanim)?.mutate()?.apply { setTint(Color.BLACK) })
+            contentDescription = "Reload"
             setPadding(dp(12), dp(10), dp(12), dp(10))
             setOnClickListener { retried = false; web.reload() }
         }
@@ -186,7 +187,7 @@ class PortActivity : Activity() {
         add(wifiWords)
         add(percent)
         add(batteryIcon, dp(13))
-        bar.addView(reload)
+        bar.addView(reload, LinearLayout.LayoutParams(dp(48), dp(44)))
         bar.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
         bar.addView(status)
         val line = View(this).apply { setBackgroundColor(Color.BLACK) }
