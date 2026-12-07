@@ -8,8 +8,8 @@ the inviter knows.
 
 ## Context
 
-`accept` printed `OK` as soon as the daemon had saved the peer. Whether the
-inviter let you in was something you found out later, by watching `list`.
+`accept` printed `OK` as soon as the daemon had saved the peer. The inviter's
+answer showed only later, in `list`.
 
 An invitation's code works once, for 5 minutes, and lives only in the
 inviter's memory. A visitor to the pai-sho.ndyg.cross.stream demo scanned one
@@ -48,8 +48,9 @@ inviter's first announce means it read the code, so the accepter drops it.
 Until then, say while the inviter is offline, the code goes out on every dial.
 A peer that has let us in reconnects with its key alone.
 
-**A stale code is refused, even from a known key.** So a code arriving from a
-key the inviter knows means that device just took up an invitation. A live
+**A stale code is refused, even from a known key.** A device presents a code
+only until it is answered, so a code from a key the inviter knows means that
+device just took up an invitation. A live
 code grants its ports (0006). A used, expired or unknown one gets the key
 refused with "not authorized" and forgotten, grants and all; a fresh
 invitation brings it back. This covers a device that forgot the inviter and
@@ -68,7 +69,7 @@ operator who recognizes a key can admit it with `invite <key>`.
 - A dead code now fails loudly instead of quietly waiting. If an inviter is
   restarted while a visitor is between scanning and connecting, the visitor's
   live-looking code is refused, and they need a new invitation where before
-  they would have flickered forever. That is the point.
+  they would have flickered forever.
 - The refusal list is in memory and lost on restart, like the codes it is
   about.
 - Devices on 0.5.6 or older present their used code on every reconnect. An
@@ -76,7 +77,7 @@ operator who recognizes a key can admit it with `invite <key>`.
   until they take a fresh invitation or update.
 - If a first connection drops after the inviter read the code but before its
   announce arrived, the retry presents a used code and is refused. The
-  accepter has already waited for an answer by then, so this is narrow.
+  accepter has already waited for an answer by then, so the window is narrow.
 - A known key that dials in waits up to 2 seconds for its ports when it sends
   no Enroll, as an older client may not.
 - 15 seconds is one dial's worth (0008). An inviter that takes longer to
