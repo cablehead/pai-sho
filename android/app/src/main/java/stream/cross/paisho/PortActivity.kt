@@ -171,14 +171,14 @@ class PortActivity : Activity() {
         status.text = parts.joinToString("   ")
     }
 
-    // Android's call to open the dropdown is not in the public SDK, so it is
-    // reached by name. Where it is refused, the top bar comes back for a few
+    // Android's call to open the dropdown, its settings panel rather than
+    // its notifications, is not in the public SDK, so it is reached by name. Where it is refused, the top bar comes back for a few
     // seconds instead, and a tap on its top right opens the dropdown.
     private fun openDropdown() {
         try {
             @SuppressLint("WrongConstant")
             val bar = getSystemService("statusbar")
-            bar.javaClass.getMethod("expandNotificationsPanel").invoke(bar)
+            bar.javaClass.getMethod("expandSettingsPanel").invoke(bar)
         } catch (e: Throwable) {
             Log.i("PaiSho", "dropdown refused: $e")
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
