@@ -46,7 +46,11 @@ dialing, since the inviter may run `invite <key>` after we `accept`. An
 **A code is presented until it is answered, then never again.** The
 inviter's first announce means it read the code, so the accepter drops it.
 Until then, say while the inviter is offline, the code goes out on every dial.
-A peer that has let us in reconnects with its key alone.
+A peer that has let us in reconnects with its key alone. The accepter also
+keeps the code in its pin for the inviter, so a daemon started again with the
+same `daemon --accept <invitation>` dials by key instead of presenting the
+spent code. A device that forgot the inviter has dropped that pin, so an old
+invitation it scans again still goes out with its code, and is refused below.
 
 **A stale code is refused, even from a known key.** A device presents a code
 only until it is answered, so a code from a key the inviter knows means that

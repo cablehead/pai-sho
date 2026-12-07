@@ -355,6 +355,9 @@ impl PeerManager {
         name: Option<String>,
         code: Option<String>,
     ) -> Result<Arc<Peer>> {
+        // A code this peer already let us in with is spent, and the peer
+        // would refuse it as stale: dial by key, as after any restart.
+        let code = code.filter(|c| !self.pins.joined_with(&endpoint_id.to_string(), c));
         if let Some(peer) = self.peers.get(&endpoint_id).map(|p| p.clone()) {
             // Taken up again, say because the first invitation expired before
             // it reached the peer, which then refuses it on every dial. Present
@@ -734,8 +737,15 @@ impl PeerManager {
                 manager.update_peer_ports(peer, ports).await;
                 // The first one means it let us in; `accept` waits on this.
                 // The code has done its job: never present it again, or the
-                // peer would take it for a stale one and refuse us.
-                peer.enroll_token.lock().unwrap().take();
+                // peer would take it for a stale one and refuse us. The pin
+                // keeps it, so a later start that names it leaves it out too.
+                let used = peer.enroll_token.lock().unwrap().take();
+                if let Some(code) = used {
+                    let key = peer.endpoint_id.to_string();
+                    if let Err(e) = manager.pins.joined(&key, &code) {
+                        warn!("failed to note that {} let us in: {}", key, e);
+                    }
+                }
                 peer.joining.send_modify(|j| j.announces += 1);
             }
             PeerMessage::Connect { port: _ } => {
@@ -1669,7 +1679,10 @@ impl PeerManager {
                     warn!("failed to rewrite surface record for {}: {}", id, e);
                 }
             }
-            if let Err(e) = self.network.claim(record.ip, Some(Self::surface_name(&peer))) {
+            if let Err(e) = self
+                .network
+                .claim(record.ip, Some(Self::surface_name(&peer)))
+            {
                 warn!("failed to restore address {}: {}", record.ip, e);
                 continue;
             }
