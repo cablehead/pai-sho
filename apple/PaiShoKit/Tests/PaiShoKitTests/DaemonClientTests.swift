@@ -342,6 +342,8 @@ import Testing
         let s = String(decoding: body, as: UTF8.self)
         #expect(s.contains("name=\"text\"\r\n\r\nhi\r\n"))
         #expect(s.contains("name=\"files\"; filename=\"IMG_1.PNG\"\r\nContent-Type: image/png\r\n\r\n\u{1}\u{2}\u{3}\r\n--B--\r\n"))
+    }
+}
 
 @Suite struct AcceptReply {
     @Test func joinedNamesThePorts() throws {
