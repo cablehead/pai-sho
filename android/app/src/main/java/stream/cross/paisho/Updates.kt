@@ -26,10 +26,11 @@ class Installed : BroadcastReceiver() {
     }
 }
 
-/** Starts Probe again after Pai Sho is updated, if it was on. */
+/** Watches for screenshots again after Pai Sho is updated, and starts Probe again if it was on. */
 class Updated : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != Intent.ACTION_MY_PACKAGE_REPLACED || !ProbeService.wanted(context)) return
-        context.startForegroundService(Intent(context, ProbeService::class.java))
+        if (intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
+        Screenshots.watch(context)
+        if (ProbeService.wanted(context)) context.startForegroundService(Intent(context, ProbeService::class.java))
     }
 }

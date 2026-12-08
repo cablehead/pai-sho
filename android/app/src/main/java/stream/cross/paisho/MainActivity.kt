@@ -26,7 +26,8 @@ import java.util.concurrent.Executors
 /**
  * Runs the pai-sho process, takes up invitations, and lists each peer with
  * the ports it shares. Tapping a port opens its page full screen. Starts and
- * stops Probe (ProbeService), and grants its port to a peer. Plain black on
+ * stops Probe (ProbeService), and grants its port to a peer. Watches for
+ * screenshots to send to the sites that ask (Screenshots). Plain black on
  * white, with nothing that animates, for an e-ink screen.
  */
 class MainActivity : Activity() {
@@ -53,6 +54,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         daemon = Daemon(Paisho.socket(this))
         val code = Paisho.start(this)
+        Screenshots.watch(this)
 
         val pad = (16 * resources.displayMetrics.density).toInt()
         val column = LinearLayout(this).apply {
