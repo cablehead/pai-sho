@@ -2,7 +2,8 @@
 //!
 //! Same shape as the Homebrew formula. A root LaunchDaemon runs an operator
 //! script. The script writes `/etc/resolver/pai-sho`, then execs the daemon
-//! with `--tun utun` and `--socket-owner` set to the console user. The key
+//! with `--tun utun` and `--socket-owner` set to the user who ran
+//! `daemon install`, or to the console user when that is unknown. The key
 //! is `/usr/local/var/pai-sho/op.key`. `remove` leaves that key in place.
 
 use crate::protocol::{Request, Response};
@@ -24,7 +25,7 @@ const OPERATOR: &str = "/usr/local/libexec/pai-sho-operator";
 const KEY: &str = "/usr/local/var/pai-sho/op.key";
 const LOG: &str = "/usr/local/var/log/pai-sho-operator.log";
 const RESOLVER: &str = "/etc/resolver/pai-sho";
-/// Next to the key. The start-up script hands it to whoever is at the screen.
+/// Next to the key. The start-up script hands it to the installing user.
 pub const SOCKET: &str = "/usr/local/var/pai-sho/pai-sho.sock";
 const RESOLVER_ADDR: &str = "10.99.0.53";
 
@@ -32,7 +33,12 @@ pub fn install() -> Result<()> {
     prepare()?;
     ensure_dirs()?;
     install_binary()?;
-    write_root_file(Path::new(OPERATOR), &operator_script(), 0o755)?;
+    let owner = socket_owner_from(std::env::var("SUDO_USER").ok().as_deref());
+    write_root_file(
+        Path::new(OPERATOR),
+        &operator_script(owner.as_deref()),
+        0o755,
+    )?;
     write_root_file(Path::new(PLIST), &plist(), 0o644)?;
     // Re-read the plist so a second install picks up a new binary.
     start(true)?;
@@ -274,8 +280,7 @@ fn remove_file(path: &Path) -> Result<()> {
 }
 
 /// `reload` bootstraps a freshly written plist. Otherwise a loaded service is
-/// kickstarted, which re-runs the operator script and chowns the socket to
-/// the console user logged in now.
+/// kickstarted, which re-runs the operator script.
 fn start(reload: bool) -> Result<()> {
     let domain = domain();
     // enable first. bootstrap refuses a label that `down` disabled.
@@ -470,7 +475,24 @@ fn launchctl(args: &[&str]) -> Result<()> {
     bail!("launchctl {} failed: {msg}", args.join(" "));
 }
 
-fn operator_script() -> String {
+/// The socket's owner for the start-up script: the user sudo ran
+/// `daemon install` for. The service starts at boot, before anyone logs in,
+/// when the console belongs to root, so asking the console then would hand
+/// the socket to root. A name the script can't quote safely, or none, falls
+/// back to the console.
+fn socket_owner_from(sudo_user: Option<&str>) -> Option<String> {
+    let u = sudo_user?;
+    let plain = u
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'));
+    (plain && !u.is_empty() && !u.starts_with('-') && u != "root").then(|| u.to_string())
+}
+
+fn operator_script(owner: Option<&str>) -> String {
+    let who = match owner {
+        Some(u) => format!("u={u}"),
+        None => "u=$(stat -f%Su /dev/console) || exit 1".to_string(),
+    };
     format!(
         r#"#!/bin/bash
 # Rewritten by `pai-sho daemon install`.
@@ -479,7 +501,7 @@ mkdir -p /etc/resolver
 printf 'nameserver {addr}\n' > {resolver}
 KEY="{key}"
 mkdir -p "$(dirname "$KEY")"
-u=$(stat -f%Su /dev/console) || exit 1
+{who}
 if [ -z "$u" ]; then
   echo "pai-sho: no user on /dev/console" >&2
   exit 1
@@ -535,7 +557,7 @@ mod tests {
 
     #[test]
     fn operator_script_matches_the_service_settings() {
-        let script = operator_script();
+        let script = operator_script(None);
         for line in [
             "#!/bin/bash",
             "set -eu",
@@ -551,6 +573,28 @@ mod tests {
                 "missing {line:?} in:\n{script}"
             );
         }
+    }
+
+    #[test]
+    fn operator_script_hands_the_socket_to_the_installing_user() {
+        let script = operator_script(Some("ndyg"));
+        assert!(script.lines().any(|l| l == "u=ndyg"), "{script}");
+        assert!(!script.contains("stat -f%Su /dev/console"), "{script}");
+    }
+
+    #[test]
+    fn socket_owner_is_sudos_caller_when_safe_to_write() {
+        assert_eq!(socket_owner_from(Some("ndyg")), Some("ndyg".to_string()));
+        assert_eq!(
+            socket_owner_from(Some("first.last_2")),
+            Some("first.last_2".to_string())
+        );
+        assert_eq!(socket_owner_from(None), None);
+        assert_eq!(socket_owner_from(Some("")), None);
+        assert_eq!(socket_owner_from(Some("root")), None);
+        assert_eq!(socket_owner_from(Some("-x")), None);
+        assert_eq!(socket_owner_from(Some("a b")), None);
+        assert_eq!(socket_owner_from(Some("a$(id)")), None);
     }
 
     #[test]

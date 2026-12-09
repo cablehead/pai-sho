@@ -111,18 +111,20 @@ The service runs the daemon with `--tun`, which puts each peer on a private
 `daemon install` writes a LaunchDaemon, copies this binary to
 `/usr/local/libexec/pai-sho`, and starts it as root. It prompts for an
 administrator password. The daemon creates the utun. The service writes
-`/etc/resolver/pai-sho` and chowns the control socket to the logged-in user,
-so the CLI needs no sudo. `daemon install` prints this machine's key:
+`/etc/resolver/pai-sho` and chowns the control socket to the user who ran
+`daemon install`, so the CLI needs no sudo, including after a reboot before
+anyone logs in. Installed from a root shell, with no sudo, the service gives
+the socket to whoever is logged in at the screen when it starts.
+`daemon install` prints this machine's key:
 
 ```sh
 pai-sho daemon install
 ```
 
-`daemon up` starts the service. When it is already loaded, `up` restarts it,
-so the socket is chowned to whoever is logged in now. `daemon down` stops it
-and leaves it stopped across a reboot. `daemon remove` unloads it and deletes
-the service files. The key at `/usr/local/var/pai-sho/op.key` is kept, and a
-later install is the same peer. `daemon status` prints the job as JSON:
+`daemon up` starts the service, or restarts it when it is already loaded.
+`daemon down` stops it and leaves it stopped across a reboot. `daemon remove`
+unloads it and deletes the service files. The key at
+`/usr/local/var/pai-sho/op.key` is kept, and a later install is the same peer. `daemon status` prints the job as JSON:
 whether it is installed, running, or stopped. It reads launchd as the current user.
 
 The service runs `/usr/local/libexec/pai-sho`. After an upgrade, `daemon install`
