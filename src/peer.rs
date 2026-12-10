@@ -168,7 +168,8 @@ pub struct PeerManager {
     /// Bind every peer at 127.0.0.1 instead of a surface address of its own.
     /// Each of a peer's ports then listens on the number it had before, else
     /// its own number if free, else one the OS picks (see src/ports.rs). True
-    /// on iOS, where an app can add no address and can bind only 127.0.0.1.
+    /// on iOS, where an app can add no address and can bind only 127.0.0.1,
+    /// and in the Android app, which has no code to add one.
     localhost_only: AtomicBool,
     /// Set by `sleep`: we said goodbye and dial no one until restarted
     sleeping: AtomicBool,
