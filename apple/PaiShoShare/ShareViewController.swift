@@ -5,10 +5,11 @@ import UniformTypeIdentifiers
 
 /// Pai Sho in the share sheet. It lists the peers' ports whose site takes
 /// shares, and posts what was shared to the one picked, through its site's
-/// share target. While the Pai Sho app is open, the app's pai-sho already
-/// listens on 127.0.0.1 for every peer's port, so the sheet sends through it.
-/// Otherwise the sheet runs pai-sho itself, as this device, with the key and
-/// peers the app left in the keychain (`SharedState`).
+/// share target: the files, and a shared link or words as its text. While
+/// the Pai Sho app is open, the app's pai-sho already listens on 127.0.0.1
+/// for every peer's port, so the sheet sends through it. Otherwise the sheet
+/// runs pai-sho itself, as this device, with the key and peers the app left
+/// in the keychain (`SharedState`).
 final class ShareViewController: UIViewController {
     private let model = ShareModel()
 
@@ -68,6 +69,8 @@ struct PortRecord: Decodable {
 @Observable
 final class ShareModel {
     var files: [Shared] = []
+    /// A shared link, its title, or shared words, each a line of the text sent.
+    var words: [String] = []
     var targets: [Target] = []
     /// The ids of the listed ports that can be reached now.
     var live: Set<String> = []
@@ -87,9 +90,35 @@ final class ShareModel {
 
     static let socket = "pai-sho.sock"
 
-    /// Read every image or file that was shared.
+    /// Read every image, file, link or text that was shared. A web page, as
+    /// a chat app shares a conversation, comes as its link, with its title
+    /// as the item's text.
     func load(_ items: [NSExtensionItem]) {
+        for item in items {
+            if let title = item.attributedContentText?.string.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty { add(title) }
+            if let title = item.attributedTitle?.string.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty { add(title) }
+        }
         for provider in items.flatMap({ $0.attachments ?? [] }) {
+            if !provider.hasItemConformingToTypeIdentifier(UTType.image.identifier),
+               provider.hasItemConformingToTypeIdentifier(UTType.url.identifier),
+               !provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier)
+            {
+                _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                    guard let url else { return }
+                    Task { @MainActor in self.add(url.absoluteString) }
+                }
+                continue
+            }
+            if !provider.hasItemConformingToTypeIdentifier(UTType.image.identifier),
+               !provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier),
+               provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier)
+            {
+                _ = provider.loadObject(ofClass: String.self) { text, _ in
+                    guard let text else { return }
+                    Task { @MainActor in self.add(text) }
+                }
+                continue
+            }
             let type = [UTType.image, .data].first { provider.hasItemConformingToTypeIdentifier($0.identifier) }
             guard let type else { continue }
             provider.loadFileRepresentation(forTypeIdentifier: type.identifier) { url, _ in
@@ -98,6 +127,12 @@ final class ShareModel {
                 Task { @MainActor in self.files.append(Shared(name: name, data: bytes)) }
             }
         }
+    }
+
+    /// Keeps a line of words once, as a link can come both as a link and as text.
+    func add(_ line: String) {
+        let line = line.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !line.isEmpty, !words.contains(line) { words.append(line) }
     }
 
     /// A screenshot shared straight from its editor is handed over as an
@@ -247,8 +282,21 @@ final class ShareModel {
         }
     }
 
-    /// The ports to offer: those whose site takes shares.
-    var sharing: [Target] { targets.filter { found[$0.id] != nil } }
+    /// The ports to offer: those whose site takes shares, and takes text when
+    /// only a link or words were shared.
+    var sharing: [Target] {
+        targets.filter { target in
+            guard let share = found[target.id] else { return false }
+            return share.text != nil || !files.isEmpty || words.isEmpty
+        }
+    }
+
+    /// What was shared, as the list's heading names it.
+    var what: String {
+        if files.count == 1 { return files[0].name }
+        if files.isEmpty, !words.isEmpty { return words.contains { $0.hasPrefix("http") } ? "the link" : "the text" }
+        return "\(files.count) files"
+    }
 
     /// Read the port's page, the manifest it links to, and its share_target,
     /// over http first, then https, as the app opens a port's page. A port
@@ -316,7 +364,7 @@ final class ShareModel {
         let shared = files.map { file in
             (name: file.name, type: UTType(filenameExtension: (file.name as NSString).pathExtension)?.preferredMIMEType ?? "application/octet-stream", data: file.data)
         }
-        let (body, contentType) = share.form(files: shared)
+        let (body, contentType) = share.form(files: shared, text: words.joined(separator: "\n"))
         var request = URLRequest(url: action)
         request.httpMethod = "POST"
         request.setValue(contentType, forHTTPHeaderField: "Content-Type")
@@ -387,10 +435,10 @@ struct ShareView: View {
                                     }
                                 }
                             }
-                            .disabled(model.sending != nil || model.files.isEmpty)
+                            .disabled(model.sending != nil || (model.files.isEmpty && model.words.isEmpty))
                         }
                     } header: {
-                        Text(model.files.count == 1 ? "Send \(model.files[0].name) to" : "Send \(model.files.count) files to")
+                        Text("Send \(model.what) to")
                     }
                 }
             }
