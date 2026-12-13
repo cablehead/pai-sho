@@ -274,6 +274,20 @@ import Testing
         #expect(!WebView.Coordinator.opensHere(URL(string: "https://github.com/cablehead")!, from: board))
     }
 
+    /// A PDF, a picture or an attachment opens in Quick Look; HTML is a page.
+    @MainActor @Test func aFileIsAnythingButAPage() {
+        let url = URL(string: "https://peer.localhost:3042/uploads/x/letter.pdf")!
+        func response(_ headers: [String: String]) -> URLResponse {
+            HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: headers)!
+        }
+        #expect(WebView.Coordinator.isFile(response(["Content-Type": "application/pdf"])))
+        #expect(WebView.Coordinator.isFile(response(["Content-Type": "image/png"])))
+        #expect(WebView.Coordinator.isFile(response([
+            "Content-Type": "text/html", "Content-Disposition": "attachment; filename=a.html",
+        ])))
+        #expect(!WebView.Coordinator.isFile(response(["Content-Type": "text/html; charset=utf-8"])))
+    }
+
     /// A load that fails while pai-sho restarts is retried at its own
     /// address, not the port's front page.
     @Test func aFailedLoadIsRetriedWhereItWas() {

@@ -3,6 +3,7 @@ import Combine
 import WebKit
 
 #if os(iOS)
+import QuickLook
 typealias PageRepresentable = PageViewRepresentable
 #else
 typealias PageRepresentable = PlatformViewRepresentable
@@ -84,6 +85,57 @@ struct WebView: PageRepresentable {
             return .cancel
         }
 
+        #if os(iOS)
+        /// A file rather than a page: a PDF, a picture, anything sent as an
+        /// attachment. WebKit would show it in this view, where the phone
+        /// offers no way to print it or save it. It comes down as a download
+        /// instead, over the same connection, and opens in Quick Look, whose
+        /// Share button has Print and Save to Files. The page stays as it was.
+        func webView(
+            _ view: WKWebView,
+            decidePolicyFor response: WKNavigationResponse
+        ) async -> WKNavigationResponsePolicy {
+            guard response.isForMainFrame, Coordinator.isFile(response.response) else { return .allow }
+            return .download
+        }
+
+        func webView(_ view: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
+            download.delegate = self
+        }
+
+        /// Where the file goes while it is shown: a folder of its own in tmp,
+        /// so it keeps the name it came with.
+        private var file: URL?
+
+        func download(
+            _ download: WKDownload,
+            decideDestinationUsing response: URLResponse,
+            suggestedFilename: String
+        ) async -> URL? {
+            let folder = FileManager.default.temporaryDirectory
+                .appendingPathComponent(UUID().uuidString, isDirectory: true)
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            file = folder.appendingPathComponent(suggestedFilename)
+            return file
+        }
+
+        func downloadDidFinish(_ download: WKDownload) {
+            guard file != nil, let view = download.webView else { return }
+            let preview = QLPreviewController()
+            preview.dataSource = self
+            preview.delegate = self
+            preview.modalPresentationStyle = .fullScreen
+            var top = view.window?.rootViewController
+            while let next = top?.presentedViewController { top = next }
+            top?.present(preview, animated: true)
+        }
+
+        func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
+            file = nil
+            parent.failure = error.localizedDescription
+        }
+        #endif
+
         /// A link that opens a new tab (`target="_blank"`, as n2's card links
         /// do). There are no tabs here: a peer's page opens in this view, and
         /// anything else in the system browser. Without this, WebKit asks for
@@ -117,6 +169,15 @@ struct WebView: PageRepresentable {
                 || host.hasSuffix(".pai-sho")
         }
 
+        /// A file for Quick Look: anything but HTML, or anything the server says to save.
+        static func isFile(_ response: URLResponse) -> Bool {
+            let http = response as? HTTPURLResponse
+            if let disposition = http?.value(forHTTPHeaderField: "Content-Disposition"),
+               disposition.lowercased().hasPrefix("attachment") { return true }
+            let type = response.mimeType?.lowercased() ?? "text/html"
+            return type != "text/html" && type != "application/xhtml+xml"
+        }
+
         /// The address a failed load was for.
         static func failedURL(_ error: NSError) -> URL? {
             (error.userInfo[NSURLErrorFailingURLErrorKey] as? URL)
@@ -133,6 +194,9 @@ struct WebView: PageRepresentable {
         private func failed(_ view: WKWebView, _ error: Error) {
             let error = error as NSError
             if error.domain == NSURLErrorDomain, error.code == NSURLErrorCancelled { return }
+            // A file handed to Quick Look ends its load as "interrupted" (102),
+            // and the page it was opened from is still there.
+            if error.domain == "WebKitErrorDomain", error.code == 102 { return }
             if Coordinator.nothingListening(error), retries > 0 {
                 retries -= 1
                 // The page that failed, not the port's front page: coming
@@ -198,6 +262,24 @@ struct WebView: PageRepresentable {
         LocalhostProxy.shared.whenReady { view.load(URLRequest(url: url)) }
     }
 }
+
+#if os(iOS)
+extension WebView.Coordinator: WKDownloadDelegate, QLPreviewControllerDataSource {
+    func numberOfPreviewItems(in controller: QLPreviewController) -> Int { file == nil ? 0 : 1 }
+
+    func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> QLPreviewItem {
+        file! as NSURL
+    }
+}
+
+extension WebView.Coordinator: @preconcurrency QLPreviewControllerDelegate {
+    /// Done: back to the page, and the file is gone.
+    func previewControllerDidDismiss(_ controller: QLPreviewController) {
+        if let file { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+        file = nil
+    }
+}
+#endif
 
 /// The chosen port's page, with its address above it. `address` turns the
 /// URL that is loading into what to show; by default, the URL itself.
