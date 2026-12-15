@@ -344,6 +344,63 @@ final class PaiShoUITests: XCTestCase {
         attach(app, "opened")
     }
 
+    /// A link to a file rather than a page opens it in Quick Look, whose Share
+    /// has Print, and Done goes back to the page as it was. The page links
+    /// "a PDF", "a picture" and "another page".
+    func testFileOpensInQuickLook() throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let invite = env["PAI_SHO_INVITE"], let port = env["PAI_SHO_PORT"],
+              let expect = env["PAI_SHO_EXPECT"]
+        else { throw XCTSkip("set TEST_RUNNER_PAI_SHO_INVITE, _PORT and _EXPECT") }
+
+        let app = XCUIApplication()
+        app.launchArguments = ["-invite", invite]
+        app.launch()
+        let name = app.textFields["name"]
+        if name.waitForExistence(timeout: 10) {
+            name.tap()
+            name.typeText("mac")
+            app.buttons["Accept"].tap()
+        }
+        let row = app.buttons["port-\(port)"]
+        XCTAssertTrue(row.waitForExistence(timeout: 60), "port \(port) never listed")
+        row.tap()
+        let page = app.webViews.staticTexts[expect]
+        XCTAssertTrue(page.waitForExistence(timeout: 30), "page never showed \(expect)")
+
+        // Quick Look's own buttons, by identifier: on iOS 27 Done is an X
+        // labelled "close".
+        let done = app.buttons["QLOverlayDoneButtonAccessibilityIdentifier"].firstMatch
+        let share = app.buttons["QLOverlayDefaultActionButtonAccessibilityIdentifier"].firstMatch
+
+        app.webViews.links["a PDF"].tap()
+        XCTAssertTrue(done.waitForExistence(timeout: 30), "the PDF never opened in Quick Look")
+        attach(app, "pdf")
+        share.tap()
+        XCTAssertTrue(app.cells["Print"].waitForExistence(timeout: 10), "Share has no Print")
+        attach(app, "share")
+        app.otherElements["PopoverDismissRegion"].firstMatch.tap()
+        done.tap()
+        XCTAssertTrue(page.waitForExistence(timeout: 10), "Done did not go back to the page")
+        attach(app, "back")
+
+        app.webViews.links["a picture"].tap()
+        // On iOS 27 a picture opens with Quick Look's bars hidden, and a
+        // tap on it shows them.
+        let picture = app.otherElements["Image canvas"]
+        XCTAssertTrue(picture.waitForExistence(timeout: 30), "the picture never opened in Quick Look")
+        attach(app, "picture")
+        if !done.waitForExistence(timeout: 3) { picture.tap() }
+        XCTAssertTrue(done.waitForExistence(timeout: 10), "Quick Look has no Done for the picture")
+        attach(app, "picture-bars")
+        done.tap()
+        XCTAssertTrue(page.waitForExistence(timeout: 10), "Done did not go back to the page")
+
+        // A page still opens in place.
+        app.webViews.links["another page"].tap()
+        XCTAssertTrue(app.webViews.staticTexts["opened in place"].waitForExistence(timeout: 10), "the page did not open")
+    }
+
     /// Switch the process off and on, and open Scan, which in the simulator has
     /// no camera and says so.
     func testStopStartAndScan() {
