@@ -149,7 +149,7 @@ impl Daemon {
             state_prefix,
             network,
             name,
-            cfg!(target_os = "ios"),
+            cfg!(any(target_os = "ios", target_os = "android")),
         )
         .await
     }
