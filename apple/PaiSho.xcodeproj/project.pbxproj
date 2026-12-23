@@ -70,6 +70,7 @@
 		A10000000000000000000012 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		A10000000000000000000013 /* PaiShoShare.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = PaiShoShare.entitlements; sourceTree = "<group>"; };
 		A10000000000000000000014 /* PaiSho.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = PaiSho.entitlements; sourceTree = "<group>"; };
+		A10000000000000000000015 /* PaiSho-macOS.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "PaiSho-macOS.entitlements"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -124,6 +125,7 @@
 				A1000000000000000000000E /* PrivacyInfo.xcprivacy */,
 				A1000000000000000000000F /* Acknowledgements.txt */,
 				A10000000000000000000014 /* PaiSho.entitlements */,
+				A10000000000000000000015 /* PaiSho-macOS.entitlements */,
 			);
 			path = PaiSho;
 			sourceTree = "<group>";
@@ -404,7 +406,6 @@
 				CODE_SIGN_STYLE = Automatic;
 				DEVELOPMENT_TEAM = 286QYU5E29;
 				"CODE_SIGN_IDENTITY[sdk=iphonesimulator*]" = "-";
-				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "-";
 				COPY_PHASE_STRIP = NO;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_TESTABILITY = YES;
@@ -426,7 +427,6 @@
 				CODE_SIGN_STYLE = Automatic;
 				DEVELOPMENT_TEAM = 286QYU5E29;
 				"CODE_SIGN_IDENTITY[sdk=iphonesimulator*]" = "-";
-				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "-";
 				COPY_PHASE_STRIP = NO;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
@@ -454,7 +454,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				"OTHER_LDFLAGS[sdk=iphone*]" = (
+				OTHER_LDFLAGS = (
 					"$(PROJECT_DIR)/../target/$(PAI_SHO_RUST_TARGET)/debug/libpai_sho.a",
 					"-framework",
 					Security,
@@ -469,6 +469,7 @@
 				);
 				"PAI_SHO_RUST_TARGET[sdk=iphoneos*]" = "aarch64-apple-ios";
 				"PAI_SHO_RUST_TARGET[sdk=iphonesimulator*]" = "aarch64-apple-ios-sim";
+				"PAI_SHO_RUST_TARGET[sdk=macosx*]" = "aarch64-apple-darwin";
 				PRODUCT_BUNDLE_IDENTIFIER = "stream.cross.pai-sho";
 				PRODUCT_NAME = PaiSho;
 				SDKROOT = auto;
@@ -477,6 +478,7 @@
 				SWIFT_OBJC_BRIDGING_HEADER = "PaiSho/PaiSho-Bridging-Header.h";
 				TARGETED_DEVICE_FAMILY = "1,2";
 				"CODE_SIGN_ENTITLEMENTS[sdk=iphone*]" = PaiSho/PaiSho.entitlements;
+				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "PaiSho/PaiSho-macOS.entitlements";
 			};
 			name = Debug;
 		};
@@ -499,7 +501,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				"OTHER_LDFLAGS[sdk=iphone*]" = (
+				OTHER_LDFLAGS = (
 					"$(PROJECT_DIR)/../target/$(PAI_SHO_RUST_TARGET)/release/libpai_sho.a",
 					"-framework",
 					Security,
@@ -514,6 +516,7 @@
 				);
 				"PAI_SHO_RUST_TARGET[sdk=iphoneos*]" = "aarch64-apple-ios";
 				"PAI_SHO_RUST_TARGET[sdk=iphonesimulator*]" = "aarch64-apple-ios-sim";
+				"PAI_SHO_RUST_TARGET[sdk=macosx*]" = "aarch64-apple-darwin";
 				PRODUCT_BUNDLE_IDENTIFIER = "stream.cross.pai-sho";
 				PRODUCT_NAME = PaiSho;
 				SDKROOT = auto;
@@ -522,6 +525,7 @@
 				SWIFT_OBJC_BRIDGING_HEADER = "PaiSho/PaiSho-Bridging-Header.h";
 				TARGETED_DEVICE_FAMILY = "1,2";
 				"CODE_SIGN_ENTITLEMENTS[sdk=iphone*]" = PaiSho/PaiSho.entitlements;
+				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "PaiSho/PaiSho-macOS.entitlements";
 			};
 			name = Release;
 		};

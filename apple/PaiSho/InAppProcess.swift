@@ -1,4 +1,3 @@
-#if os(iOS)
 import Foundation
 import Observation
 import PaiShoKit
@@ -24,10 +23,12 @@ final class InAppProcess {
             .appendingPathComponent("pai-sho", isDirectory: true)
     }
 
+    #if os(iOS)
     /// Hand the key and peer list to the share extension (`SharedState`).
     static func share() {
         SharedState.save(from: base)
     }
+    #endif
 
     func start() {
         guard !running else { return }
@@ -55,7 +56,9 @@ final class InAppProcess {
         case 0, -2:
             running = true
             problem = nil
+            #if os(iOS)
             Self.share()
+            #endif
         default:
             problem = "pai_sho_start returned \(code)"
         }
@@ -71,4 +74,3 @@ final class InAppProcess {
         if running { problem = "Still stopping" }
     }
 }
-#endif

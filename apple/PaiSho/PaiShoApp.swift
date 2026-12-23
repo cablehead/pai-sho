@@ -3,18 +3,13 @@ import SwiftUI
 
 /// One app for iPhone, iPad and Mac. The screens come from PaiShoKit.
 ///
-/// On iOS the app runs the pai-sho process itself and talks to it over a
-/// socket in its own container. On a Mac it talks to the daemon already
-/// running there, at /tmp/pai-sho.sock, and opens pages at `<name>.pai-sho`
-/// through that daemon's resolver.
+/// The app runs the pai-sho process itself and talks to it over a socket in
+/// its own container, opening peer pages inside the app window.
 ///
 /// Launch arguments, for driving the app by hand or from a test:
 /// `-invite <invitation>` opens the add-a-peer sheet with it, as Paste would.
 /// `-open <port>` opens the first port with that number once it is listed.
-/// `-socket <path>` talks to another daemon (Mac only).
 /// `-inviting YES` opens the Invite sheet (Mac only).
-/// `-byName NO` opens pages at the address a port is bound at, for a daemon
-/// without the `.pai-sho` resolver (Mac only).
 @main
 struct PaiShoApp: App {
     #if os(iOS)
@@ -25,29 +20,33 @@ struct PaiShoApp: App {
     @State private var resumeOnReturn = false
     /// Saying goodbye and stopping, while the app is in the background
     @State private var sleeping: Task<Void, Never>?
+    #endif
     @State private var process = InAppProcess()
     @State private var store = PeerStore(
         client: DaemonClient(socketPath: InAppProcess.socketName),
         opensByName: false
     )
-    #else
-    @State private var store = PeerStore(
-        client: DaemonClient(socketPath: UserDefaults.standard.string(forKey: "socket") ?? "/tmp/pai-sho.sock"),
-        opensByName: UserDefaults.standard.object(forKey: "byName") == nil
-            || UserDefaults.standard.bool(forKey: "byName")
-    )
-    #endif
 
     var body: some Scene {
         WindowGroup {
-            #if os(iOS)
-            PaiShoView(store: store, invite: Self.launchInvite, open: Self.launchOpen) {
+            PaiShoView(
+                store: store,
+                invite: Self.launchInvite,
+                open: Self.launchOpen,
+                inviting: Self.launchInviting
+            ) {
                 ProcessSection(process: process, store: store)
             }
-            .task { process.start() }
+            .task {
+                process.start()
+                #if DEBUG && os(macOS)
+                await LaunchCheck.run(store: store)
+                #endif
+            }
             .onChange(of: process.running, initial: true) { _, now in
                 store.processRunning = now
             }
+            #if os(iOS)
             // iOS suspends the app soon after it goes to the background, and
             // closes its listening sockets. Before that, the process tells
             // each peer goodbye, so they stop dialing a phone that cannot
@@ -78,16 +77,7 @@ struct PaiShoApp: App {
                 }
             }
             #else
-            PaiShoView(
-                store: store,
-                invite: Self.launchInvite,
-                open: Self.launchOpen,
-                inviting: UserDefaults.standard.bool(forKey: "inviting")
-            )
             .frame(minWidth: 720, minHeight: 480)
-                #if DEBUG
-                .task { await LaunchCheck.run(store: store) }
-                #endif
             #endif
         }
         #if os(macOS)
@@ -116,25 +106,13 @@ struct PaiShoApp: App {
     private static var launchOpen: UInt16? {
         UserDefaults.standard.string(forKey: "open").flatMap { UInt16($0) }
     }
-}
 
-#if os(iOS)
-/// Time iOS gives the app to finish something after it goes to the
-/// background. When it runs out, iOS suspends the app anyway.
-@MainActor
-final class BackgroundTask {
-    private var id = UIBackgroundTaskIdentifier.invalid
-
-    func begin(name: String) {
-        id = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
-            self?.end()
-        }
-    }
-
-    func end() {
-        guard id != .invalid else { return }
-        UIApplication.shared.endBackgroundTask(id)
-        id = .invalid
+    private static var launchInviting: Bool {
+        #if os(macOS)
+        UserDefaults.standard.bool(forKey: "inviting")
+        #else
+        false
+        #endif
     }
 }
 
@@ -166,10 +144,36 @@ struct ProcessSection: View {
             }
             .tint(.green)
             .accessibilityIdentifier("running")
+            #if os(iOS)
             IconRow()
+            #endif
         } header: {
+            #if os(iOS)
             Text("This phone")
+            #else
+            Text("This Mac")
+            #endif
         }
+    }
+}
+
+#if os(iOS)
+/// Time iOS gives the app to finish something after it goes to the
+/// background. When it runs out, iOS suspends the app anyway.
+@MainActor
+final class BackgroundTask {
+    private var id = UIBackgroundTaskIdentifier.invalid
+
+    func begin(name: String) {
+        id = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
+            self?.end()
+        }
+    }
+
+    func end() {
+        guard id != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(id)
+        id = .invalid
     }
 }
 
