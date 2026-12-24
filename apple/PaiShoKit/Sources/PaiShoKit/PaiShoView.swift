@@ -6,8 +6,12 @@ import SwiftUI
 public struct PaiShoView<Controls: View>: View {
     let store: PeerStore
     let controls: Controls
-    @State private var selection: PortID?
+    @State private var selection: SidebarItem?
     @State private var sheet: Sheet?
+    #if os(macOS)
+    @State private var exposing: ExposeSheet.Start?
+    @State private var failure: Failure?
+    #endif
     @State private var open: UInt16?
     @State private var invite: String?
     @State private var inviting: Bool
@@ -28,12 +32,14 @@ public struct PaiShoView<Controls: View>: View {
 
     /// `invite`, when given, opens the add-a-peer sheet with it filled in, as
     /// Paste would. `open`, when given, opens the first port with that number
-    /// once a peer lists it. `inviting` opens the Invite sheet (macOS).
+    /// once a peer lists it. `inviting` opens the Invite sheet (macOS), and
+    /// `exposing` the Expose Port sheet with that port filled in (macOS).
     public init(
         store: PeerStore,
         invite: String? = nil,
         open: UInt16? = nil,
         inviting: Bool = false,
+        exposing: UInt16? = nil,
         @ViewBuilder controls: () -> Controls
     ) {
         self.store = store
@@ -41,6 +47,15 @@ public struct PaiShoView<Controls: View>: View {
         _invite = State(initialValue: invite)
         _open = State(initialValue: open)
         _inviting = State(initialValue: inviting)
+        launchExposing = exposing
+    }
+
+    private let launchExposing: UInt16?
+
+    /// The peer's port being looked at, if that is what is selected.
+    private var opened: PortID? {
+        if case .port(let id) = selection { return id }
+        return nil
     }
 
     public var body: some View {
@@ -83,7 +98,7 @@ public struct PaiShoView<Controls: View>: View {
                     }
                 }
         } detail: {
-            if let selection, let peer = store.peer(selection.peer) {
+            if let selection = opened, let peer = store.peer(selection.peer) {
                 // While the port is down (pai-sho restarting as the app comes
                 // back, or the peer reconnecting), keep the page as it was,
                 // at the address it comes back at.
@@ -110,6 +125,10 @@ public struct PaiShoView<Controls: View>: View {
                         description: Text("Port \(selection.port) is not bound here yet. It is once \(store.title(for: peer)) is online.")
                     )
                 }
+            } else if case .exposed(let port) = selection {
+                #if os(macOS)
+                ExposedPortPage(store: store, port: port)
+                #endif
             } else {
                 ContentUnavailableView(
                     "Choose a port",
@@ -130,12 +149,26 @@ public struct PaiShoView<Controls: View>: View {
                 #endif
             }
         }
+        #if os(macOS)
+        .sheet(item: $exposing) { start in
+            ExposeSheet(store: store, start: start) { selection = .exposed($0) }
+        }
+        .failureAlert($failure)
+        .environment(\.exposeActions, exposeActions)
+        .focusedSceneValue(\.exposeActions, exposeActions)
+        #endif
         .task { await store.watch() }
         .task {
             // On macOS a sheet presented while the window is still coming up
             // is sometimes dropped, so give the window a moment first.
-            guard invite != nil || inviting else { return }
+            guard invite != nil || inviting || launchExposing != nil else { return }
             try? await Task.sleep(for: .milliseconds(500))
+            #if os(macOS)
+            if let launchExposing {
+                exposing = .init(port: launchExposing)
+                return
+            }
+            #endif
             if let invite {
                 self.invite = nil
                 sheet = .accept(invite)
@@ -148,13 +181,46 @@ public struct PaiShoView<Controls: View>: View {
             if let port = open,
                let peer = store.peers.first(where: { $0.ports.contains(port) && $0.address(port: port) != nil }) {
                 open = nil
-                selection = PortID(peer: peer.key, port: port)
+                selection = .port(PortID(peer: peer.key, port: port))
             }
-            if let selection, store.peer(selection.peer)?.ports.contains(selection.port) != true {
+            if let opened, store.peer(opened.peer)?.ports.contains(opened.port) != true {
                 self.selection = nil
             }
         }
     }
+}
+
+#if os(macOS)
+extension PaiShoView {
+    /// What the sidebar and the Port menu can do with this Mac's ports.
+    private var exposeActions: ExposeActions {
+        var open: UInt16?
+        if case .exposed(let port) = selection { open = port }
+        return ExposeActions(
+            open: open,
+            stoppable: open.flatMap { store.grantees(of: $0).isEmpty ? nil : $0 },
+            expose: { exposing = .init() },
+            stop: { port in
+                Task {
+                    do {
+                        try await store.unexpose(port: port)
+                        if selection == .exposed(port) { selection = nil }
+                    } catch {
+                        failure = Failure(title: "Couldn't stop exposing \(port)", message: error.localizedDescription)
+                    }
+                }
+            }
+        )
+    }
+}
+#endif
+
+/// A row of the sidebar that opens something.
+public enum SidebarItem: Hashable, Sendable {
+    /// A peer's port
+    case port(PortID)
+    /// A port of this Mac's that peers can open
+    case exposed(UInt16)
 }
 
 extension PaiShoView where Controls == EmptyView {
@@ -166,7 +232,7 @@ extension PaiShoView where Controls == EmptyView {
 /// Each peer, online or not, and the ports it exposes to us.
 struct PeerList<Controls: View>: View {
     let store: PeerStore
-    @Binding var selection: PortID?
+    @Binding var selection: SidebarItem?
     let controls: Controls
     /// Opens the Scan sheet. On an iPad before iPadOS 26 the list carries its
     /// own Add peer row: there the sidebar shows no toolbar button, so the
@@ -198,7 +264,7 @@ struct PeerList<Controls: View>: View {
                     ForEach(peer.ports, id: \.self) { port in
                         let id = PortID(peer: peer.key, port: port)
                         peerMenu(
-                            NavigationLink(value: id) {
+                            NavigationLink(value: SidebarItem.port(id)) {
                                 PortRow(port: port, bound: peer.address(port: port) != nil, title: store.pageTitles[id])
                             }
                             .accessibilityIdentifier("port-\(port)"),
@@ -237,15 +303,7 @@ struct PeerList<Controls: View>: View {
                 }
             }
         }
-        .alert(
-            failure?.title ?? "",
-            isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } }),
-            presenting: failure
-        ) { _ in
-            Button("OK") {}
-        } message: { failure in
-            Text(failure.message)
-        }
+        .failureAlert($failure)
         .overlay {
             if store.peers.isEmpty {
                 ContentUnavailableView {
@@ -325,6 +383,21 @@ extension PeerList {
 struct Failure {
     let title: String
     let message: String
+}
+
+extension View {
+    /// An alert that says `failure`, until dismissed.
+    func failureAlert(_ failure: Binding<Failure?>) -> some View {
+        alert(
+            failure.wrappedValue?.title ?? "",
+            isPresented: Binding(get: { failure.wrappedValue != nil }, set: { if !$0 { failure.wrappedValue = nil } }),
+            presenting: failure.wrappedValue
+        ) { _ in
+            Button("OK") {}
+        } message: { failure in
+            Text(failure.message)
+        }
+    }
 }
 
 /// "Version 0.5.4 (26)": the release, then the build, as TestFlight shows them.

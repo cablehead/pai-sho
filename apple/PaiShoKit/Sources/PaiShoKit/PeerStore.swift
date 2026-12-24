@@ -12,6 +12,8 @@ public final class PeerStore {
     public let opensByName: Bool
 
     public private(set) var peers: [Peer] = []
+    /// The ports this machine exposes, as last listed
+    public private(set) var exposed: [ExposedPort] = []
     /// Why the last refresh failed, kept only while there are no peers to show
     public private(set) var problem: String?
     public private(set) var loadedOnce = false
@@ -103,11 +105,13 @@ public final class PeerStore {
 
     public func refresh() async {
         do {
-            let next = Self.keepingPorts(of: Self.known(in: defaults), in: try await client.list())
+            let listing = try await client.listing()
+            let next = Self.keepingPorts(of: Self.known(in: defaults), in: listing.peers)
             loadedOnce = true
             reachable = true
             problem = nil
             if next != peers { peers = next }
+            if listing.exposed != exposed { exposed = listing.exposed }
             rememberKnown(next)
             noteReached()
         } catch {
@@ -143,6 +147,30 @@ public final class PeerStore {
         guard !trimmed.isEmpty, trimmed != peer.name else { return }
         try await client.rename(peer: peer.key, to: trimmed)
         await refresh()
+    }
+
+    /// Let each of `peers`, given by key, open this machine's `port`.
+    public func expose(port: UInt16, to peers: [String]) async throws {
+        try await client.expose(port: port, to: peers)
+        await refresh()
+    }
+
+    /// Stop `peer`, given by its key, from opening `port`, or everyone when
+    /// no peer is given.
+    public func unexpose(port: UInt16, to peer: String? = nil) async throws {
+        try await client.unexpose(port: port, to: peer)
+        await refresh()
+    }
+
+    /// Who can open `port`, by key. Empty when it is not exposed.
+    public func grantees(of port: UInt16) -> [String] {
+        exposed.first { $0.port == port }?.to ?? []
+    }
+
+    /// What to call the peer with this key. One pai-sho no longer lists goes
+    /// by the start of its key.
+    public func title(forKey key: String) -> String {
+        peer(key).map { title(for: $0) } ?? String(key.prefix(8))
     }
 
     public func peer(_ key: String) -> Peer? {

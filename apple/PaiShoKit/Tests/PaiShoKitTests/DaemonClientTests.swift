@@ -94,6 +94,18 @@ import Testing
         }
     }
 
+    @Test func anExposedPortNamesWhoCanOpenIt() throws {
+        // `--all` is no exception: it makes a grant for each peer.
+        let reply = """
+        {"List":{"me":"m","peers":[],"i_expose":[3000,8080],"grants":[\
+        {"port":8080,"to":"b"},{"port":3000,"to":"a"},{"port":8080,"to":"a"}]}}
+        """
+        #expect(try DaemonClient.exposed(fromListReply: Data(reply.utf8)) == [
+            ExposedPort(port: 3000, to: ["a"]),
+            ExposedPort(port: 8080, to: ["a", "b"]),
+        ])
+    }
+
     @Test func onlinePeersComeFirst() throws {
         let reply = """
         {"List":{"me":"m","peers":[\
@@ -358,3 +370,22 @@ import Testing
         #expect(s.contains("name=\"files\"; filename=\"IMG_1.PNG\"\r\nContent-Type: image/png\r\n\r\n\u{1}\u{2}\u{3}\r\n--B--\r\n"))
     }
 }
+
+#if os(macOS)
+@Suite struct ExposingAPort {
+    @Test func thePortFieldKeepsDigits() {
+        #expect(ExposeSheet.digits("80a 80") == "8080")
+        #expect(ExposeSheet.digits("-1.5") == "15")
+        #expect(ExposeSheet.digits("8080808") == "80808")
+        #expect(ExposeSheet.digits("\u{0668}\u{0660}") == "")
+    }
+
+    @Test func aPortIsOneTo65535() {
+        #expect(ExposeSheet.port("1") == 1)
+        #expect(ExposeSheet.port("65535") == 65535)
+        #expect(ExposeSheet.port("65536") == nil)
+        #expect(ExposeSheet.port("0") == nil)
+        #expect(ExposeSheet.port("") == nil)
+    }
+}
+#endif
