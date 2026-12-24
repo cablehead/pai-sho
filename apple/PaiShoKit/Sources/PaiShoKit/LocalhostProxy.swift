@@ -59,6 +59,19 @@ final class LocalhostProxy: @unchecked Sendable {
         }
     }
 
+    /// What a URLSession needs to reach the same addresses, once the proxy is
+    /// ready: the proxy, or nothing where it is not wanted.
+    func proxies() async -> [ProxyConfiguration] {
+        await withCheckedContinuation { done in whenReady { done.resume() } }
+        return await withCheckedContinuation { done in
+            queue.async { done.resume(returning: self.port.flatMap(NWEndpoint.Port.init(rawValue:)).map { [Self.proxy(at: $0)] } ?? []) }
+        }
+    }
+
+    private static func proxy(at port: NWEndpoint.Port) -> ProxyConfiguration {
+        ProxyConfiguration(httpCONNECTProxy: .hostPort(host: "127.0.0.1", port: port))
+    }
+
     private func start() {
         let params = NWParameters.tcp
         params.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
@@ -80,7 +93,7 @@ final class LocalhostProxy: @unchecked Sendable {
         guard self.port == nil, !failed else { return }
         if let port, let nwPort = NWEndpoint.Port(rawValue: port) {
             self.port = port
-            let proxy = ProxyConfiguration(httpCONNECTProxy: .hostPort(host: "127.0.0.1", port: nwPort))
+            let proxy = Self.proxy(at: nwPort)
             DispatchQueue.main.sync {
                 WKWebsiteDataStore.default().proxyConfigurations = [proxy]
             }

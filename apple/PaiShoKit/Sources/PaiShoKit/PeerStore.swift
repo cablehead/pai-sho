@@ -23,8 +23,20 @@ public final class PeerStore {
     /// Whether this app has its own pai-sho running (iOS), set by the app.
     /// Nil where pai-sho is a service of its own (the Mac).
     public var processRunning: Bool?
-    /// Each page's title, as it was when last opened. Kept across launches.
+    /// The title of each port's front page, as last read. Kept across
+    /// launches, and while a peer is away.
     public private(set) var pageTitles: [PortID: String] = [:]
+    /// Reads a front page's title.
+    @ObservationIgnored var readTitle: @Sendable (URL) async -> FrontPage.Answer = FrontPage.read
+    /// The bound ports whose title was asked for, and where. One that goes
+    /// away leaves, so it is asked for again when it comes back.
+    @ObservationIgnored private var asked: [PortID: URL] = [:]
+    /// Those of them that did not answer
+    @ObservationIgnored private var silent: Set<PortID> = []
+    @ObservationIgnored private var queue: [PortID] = []
+    @ObservationIgnored private var reading = 0
+    /// Front pages read at once
+    static let readers = 4
     private let defaults: UserDefaults
 
     public init(client: DaemonClient, opensByName: Bool, defaults: UserDefaults = .standard) {
@@ -85,10 +97,67 @@ public final class PeerStore {
 
     static let titlesKey = "pageTitles"
 
-    /// Remember a page's title, to show in its port row next time.
-    public func remember(title: String, for id: PortID) {
-        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !title.isEmpty, pageTitles[id] != title else { return }
+    /// What to call a peer's port: its front page's title, or its number when
+    /// it has none.
+    public func name(of id: PortID) -> String {
+        pageTitles[id] ?? String(id.port)
+    }
+
+    /// Whether another port of the same peer goes by the same name.
+    public func sharesName(_ id: PortID) -> Bool {
+        guard let title = pageTitles[id], let peer = peer(id.peer) else { return false }
+        return peer.ports.contains { $0 != id.port && pageTitles[PortID(peer: id.peer, port: $0)] == title }
+    }
+
+    /// Ask each port that has just been bound for its title.
+    private func askTitles() {
+        var here: [PortID: URL] = [:]
+        for peer in peers where peer.online {
+            for port in peer.ports {
+                let id = PortID(peer: peer.key, port: port)
+                if let url = url(for: id) { here[id] = url }
+            }
+        }
+        let new = here.filter { asked[$0.key] != $0.value }.keys
+        asked = here
+        silent.formIntersection(here.keys)
+        queue.append(contentsOf: new.filter { !queue.contains($0) }.sorted { $0.storageKey < $1.storageKey })
+        readNext()
+    }
+
+    /// A page opened at `id`. If its front page did not answer before, it may
+    /// now.
+    public func opened(_ id: PortID) {
+        guard silent.remove(id) != nil, !queue.contains(id) else { return }
+        queue.append(id)
+        readNext()
+    }
+
+    private func readNext() {
+        while reading < Self.readers, !queue.isEmpty {
+            let id = queue.removeFirst()
+            guard let url = asked[id] else { continue }
+            reading += 1
+            Task {
+                let answer = await readTitle(url)
+                reading -= 1
+                // One that has gone or moved since is asked again.
+                if asked[id] == url { note(answer, for: id) }
+                readNext()
+            }
+        }
+    }
+
+    private func note(_ answer: FrontPage.Answer, for id: PortID) {
+        switch answer {
+        case .title(let title): remember(title: title, for: id)
+        case .untitled: remember(title: nil, for: id)
+        case .unknown: silent.insert(id)
+        }
+    }
+
+    func remember(title: String?, for id: PortID) {
+        guard pageTitles[id] != title else { return }
         pageTitles[id] = title
         var saved = defaults.dictionary(forKey: Self.titlesKey) as? [String: String] ?? [:]
         saved[id.storageKey] = title
@@ -105,15 +174,7 @@ public final class PeerStore {
 
     public func refresh() async {
         do {
-            let listing = try await client.listing()
-            let next = Self.keepingPorts(of: Self.known(in: defaults), in: listing.peers)
-            loadedOnce = true
-            reachable = true
-            problem = nil
-            if next != peers { peers = next }
-            if listing.exposed != exposed { exposed = listing.exposed }
-            rememberKnown(next)
-            noteReached()
+            show(try await client.listing())
         } catch {
             loadedOnce = true
             reachable = false
@@ -121,7 +182,20 @@ public final class PeerStore {
             // Keep showing who they are; nothing is online or bound now.
             let known = peers.map { Peer(key: $0.key, name: $0.name, ports: $0.ports) }
             if known != peers { peers = known }
+            asked = [:]
         }
+    }
+
+    func show(_ listing: Listing) {
+        let next = Self.keepingPorts(of: Self.known(in: defaults), in: listing.peers)
+        loadedOnce = true
+        reachable = true
+        problem = nil
+        if next != peers { peers = next }
+        if listing.exposed != exposed { exposed = listing.exposed }
+        rememberKnown(next)
+        noteReached()
+        askTitles()
     }
 
     public func accept(handle: String, name: String) async throws {

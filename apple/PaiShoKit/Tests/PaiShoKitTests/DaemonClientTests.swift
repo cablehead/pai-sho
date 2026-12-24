@@ -237,8 +237,7 @@ import Testing
         let id = PortID(peer: "abc123", port: 3042)
 
         let first = PeerStore(client: client, opensByName: false, defaults: defaults)
-        first.remember(title: "  n2 board ", for: id)
-        first.remember(title: "", for: PortID(peer: "abc123", port: 1))
+        first.remember(title: "n2 board", for: id)
         #expect(first.pageTitles[id] == "n2 board")
 
         let next = PeerStore(client: client, opensByName: false, defaults: defaults)
