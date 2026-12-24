@@ -1,6 +1,8 @@
 //! C entry for an app that links `libpai_sho.a` and runs the process in the app.
 //! One process per app. The socket is still opened so other tools can talk to
-//! it. The iOS app does not have to use the socket. No tun is opened.
+//! it. The iOS app does not have to use the socket. No tun is opened. Peers'
+//! ports bind at 127.0.0.1, on macOS as on iOS, because a sandboxed app cannot
+//! add loopback addresses.
 
 use std::ffi::{c_char, c_int, CStr};
 use std::net::IpAddr;
@@ -67,6 +69,7 @@ pub extern "C" fn pai_sho_start(
                 None,
                 None,
                 None,
+                true,
             ));
             if let Err(e) = result {
                 tracing::error!("pai_sho_start: {e}");
