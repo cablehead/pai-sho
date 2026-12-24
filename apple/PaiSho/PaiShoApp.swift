@@ -96,7 +96,7 @@ struct PaiShoApp: App {
         #endif
 
         #if os(macOS)
-        MenuBar(store: store, windows: windows)
+        MenuBar(store: store, process: process, windows: windows)
         #endif
     }
 
@@ -148,7 +148,7 @@ struct ProcessSection: View {
                 get: { process.running },
                 set: { on in
                     Task {
-                        if on { process.start() } else { await process.stop() }
+                        await process.turn(on: on)
                         await store.refresh()
                     }
                 }
