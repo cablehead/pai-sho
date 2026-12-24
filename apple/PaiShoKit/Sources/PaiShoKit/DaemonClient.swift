@@ -172,6 +172,29 @@ public struct PortID: Hashable, Sendable {
     }
 }
 
+/// A port of this machine's, and the peers allowed to open it, from the
+/// daemon's `List` reply.
+public struct ExposedPort: Identifiable, Hashable, Sendable {
+    public var port: UInt16
+    /// The keys of the peers it is granted to. A grant always names its peer:
+    /// `expose --all` names each one known at the time.
+    public var to: [String]
+
+    public var id: UInt16 { port }
+
+    public init(port: UInt16, to: [String]) {
+        self.port = port
+        self.to = to
+    }
+}
+
+/// What one `List` reply says.
+public struct Listing: Hashable, Sendable {
+    public var peers: [Peer]
+    /// This machine's exposed ports, lowest first
+    public var exposed: [ExposedPort]
+}
+
 public enum DaemonError: Error, LocalizedError, Equatable {
     case notRunning
     /// The socket is there but belongs to someone else, as when the daemon
@@ -207,7 +230,16 @@ public struct DaemonClient: Sendable {
     }
 
     public func list() async throws -> [Peer] {
-        try Self.peers(fromListReply: try await exchange("\"List\"\n"))
+        try await listing().peers
+    }
+
+    /// The peers, and the ports this machine exposes to them.
+    public func listing() async throws -> Listing {
+        let reply = try await exchange("\"List\"\n")
+        return Listing(
+            peers: try Self.peers(fromListReply: reply),
+            exposed: try Self.exposed(fromListReply: reply)
+        )
     }
 
     /// Tell the process it is about to be suspended: it says goodbye to each
@@ -253,6 +285,18 @@ public struct DaemonClient: Sendable {
         try await expectOk(["Rename": ["peer": peer, "name": name]])
     }
 
+    /// Let each of `peers`, given by key, open this machine's `port`. Peers
+    /// that could already open it still can.
+    public func expose(port: UInt16, to peers: [String]) async throws {
+        try await expectOk(["Expose": ["port": Int(port), "to": peers, "all": false] as [String: Any]])
+    }
+
+    /// Stop `peer`, given by its key, from opening `port`. Without a peer, no
+    /// one can any more.
+    public func unexpose(port: UInt16, to peer: String? = nil) async throws {
+        try await expectOk(["Unexpose": ["port": Int(port), "to": peer ?? NSNull()] as [String: Any]])
+    }
+
     /// Send one request that answers Ok or an error.
     private func expectOk(_ request: [String: Any]) async throws {
         let data = try JSONSerialization.data(withJSONObject: request)
@@ -295,6 +339,20 @@ public struct DaemonClient: Sendable {
             if lhs.online != rhs.online { return lhs.online && !rhs.online }
             return lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
         }
+    }
+
+    /// Parse a `List` reply for the ports this machine exposes, lowest first.
+    public static func exposed(fromListReply data: Data) throws -> [ExposedPort] {
+        let object = try jsonObject(data)
+        if let message = object["Error"] as? String { throw DaemonError.refused(message) }
+        guard let list = object["List"] as? [String: Any] else { throw DaemonError.badResponse }
+        var to: [UInt16: [String]] = [:]
+        for grant in list["grants"] as? [[String: Any]] ?? [] {
+            if let port = port(grant["port"]), let key = grant["to"] as? String {
+                to[port, default: []].append(key)
+            }
+        }
+        return to.map { ExposedPort(port: $0.key, to: $0.value.sorted()) }.sorted { $0.port < $1.port }
     }
 
     private static func port(_ value: Any?) -> UInt16? {

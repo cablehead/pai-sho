@@ -17,7 +17,7 @@ import ScreenCaptureKit
 enum LaunchCheck {
     static var active: Bool {
         let defaults = UserDefaults.standard
-        return ["snapshot", "accept", "open", "inviting"].contains { defaults.object(forKey: $0) != nil }
+        return ["snapshot", "accept", "open", "inviting", "exposing"].contains { defaults.object(forKey: $0) != nil }
     }
 
     @MainActor

@@ -10,6 +10,7 @@ import SwiftUI
 /// `-invite <invitation>` opens the add-a-peer sheet with it, as Paste would.
 /// `-open <port>` opens the first port with that number once it is listed.
 /// `-inviting YES` opens the Invite sheet (Mac only).
+/// `-exposing <port>` opens the Expose Port sheet with that port (Mac only).
 @main
 struct PaiShoApp: App {
     #if os(iOS)
@@ -33,7 +34,8 @@ struct PaiShoApp: App {
                 store: store,
                 invite: Self.launchInvite,
                 open: Self.launchOpen,
-                inviting: Self.launchInviting
+                inviting: Self.launchInviting,
+                exposing: Self.launchExposing
             ) {
                 ProcessSection(process: process, store: store)
             }
@@ -82,6 +84,7 @@ struct PaiShoApp: App {
         }
         #if os(macOS)
         .defaultSize(width: 960, height: 640)
+        .commands { ExposeCommands() }
         #endif
     }
 
@@ -107,6 +110,10 @@ struct PaiShoApp: App {
         UserDefaults.standard.string(forKey: "open").flatMap { UInt16($0) }
     }
 
+    private static var launchExposing: UInt16? {
+        UserDefaults.standard.string(forKey: "exposing").flatMap { UInt16($0) }
+    }
+
     private static var launchInviting: Bool {
         #if os(macOS)
         UserDefaults.standard.bool(forKey: "inviting")
@@ -116,7 +123,8 @@ struct PaiShoApp: App {
     }
 }
 
-/// Start and Stop for the process running in this app.
+/// Start and Stop for the process running in this app, and on the Mac the
+/// ports it exposes.
 struct ProcessSection: View {
     let process: InAppProcess
     let store: PeerStore
@@ -146,6 +154,8 @@ struct ProcessSection: View {
             .accessibilityIdentifier("running")
             #if os(iOS)
             IconRow()
+            #else
+            ExposedRows(store: store)
             #endif
         } header: {
             #if os(iOS)
