@@ -380,3 +380,20 @@ import Testing
     }
 }
 #endif
+
+@Suite struct AddingAPeer {
+    @Test func anInvitationBrokenOverLinesIsPutBack() {
+        #expect(DaemonClient.handle(fromPasted: "  abc.\ndef\r\n\n") == "abc.def")
+        #expect(DaemonClient.handle(fromPasted: " \n ").isEmpty)
+    }
+
+    #if os(macOS)
+    @Test func theCountdownEndsWithTheInvitation() {
+        let now = Date(timeIntervalSince1970: 0)
+        #expect(timeLeft(until: now.addingTimeInterval(300), at: now) == "5:00")
+        #expect(timeLeft(until: now.addingTimeInterval(8.2), at: now) == "0:09")
+        #expect(timeLeft(until: now, at: now) == nil)
+        #expect(timeLeft(until: now, at: now.addingTimeInterval(5)) == nil)
+    }
+    #endif
+}

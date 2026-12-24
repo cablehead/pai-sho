@@ -1,6 +1,7 @@
+#if os(iOS)
 import SwiftUI
 
-/// Add a peer: the invitation (scanned, pasted or typed), a name for the
+/// Add a peer on a phone or an iPad: the invitation (scanned, pasted or typed), a name for the
 /// peer, then Accept.
 struct AcceptSheet: View {
     let store: PeerStore
@@ -11,10 +12,7 @@ struct AcceptSheet: View {
     @Environment(\.dismiss) private var dismiss
     @FocusState private var nameFocused: Bool
 
-    private var handle: String {
-        invite.components(separatedBy: .newlines).joined()
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-    }
+    private var handle: String { DaemonClient.handle(fromPasted: invite) }
 
     var body: some View {
         NavigationStack {
@@ -25,18 +23,14 @@ struct AcceptSheet: View {
                         .font(.body.monospaced())
                         .lineLimit(3...6)
                         .autocorrectionDisabled()
-                        #if os(iOS)
                         .textInputAutocapitalization(.never)
-                        #endif
                         .accessibilityIdentifier("invite")
                 }
                 Section("Name") {
                     TextField("Name", text: $name, prompt: Text("What to call this peer"))
                         .labelsHidden()
                         .autocorrectionDisabled()
-                        #if os(iOS)
                         .textInputAutocapitalization(.never)
-                        #endif
                         .focused($nameFocused)
                         .onSubmit(accept)
                         .accessibilityIdentifier("name")
@@ -50,9 +44,7 @@ struct AcceptSheet: View {
             .formStyle(.grouped)
             .disabled(busy)
             .navigationTitle("Add a peer")
-            #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
-            #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
@@ -69,9 +61,6 @@ struct AcceptSheet: View {
             }
             .onAppear { nameFocused = !handle.isEmpty }
         }
-        #if os(macOS)
-        .frame(minWidth: 440, minHeight: 300)
-        #endif
     }
 
     private func accept() {
@@ -89,3 +78,4 @@ struct AcceptSheet: View {
         }
     }
 }
+#endif

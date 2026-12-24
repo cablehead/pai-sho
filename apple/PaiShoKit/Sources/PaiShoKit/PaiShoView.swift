@@ -18,22 +18,29 @@ public struct PaiShoView<Controls: View>: View {
     @State private var inviting: Bool
 
     enum Sheet: Identifiable {
+        #if os(iOS)
         case scan
         case accept(String)
-        case invite
+        #else
+        /// Add Peer, with an invitation in its box or none
+        case add(String)
+        #endif
 
         var id: String {
             switch self {
+            #if os(iOS)
             case .scan: return "scan"
             case .accept(let invite): return "accept:" + invite
-            case .invite: return "invite"
+            #else
+            case .add(let invite): return "add:" + invite
+            #endif
             }
         }
     }
 
-    /// `invite`, when given, opens the add-a-peer sheet with it filled in, as
-    /// Paste would. `open`, when given, opens the first port with that number
-    /// once a peer lists it. `inviting` opens the Invite sheet (macOS), and
+    /// `invite`, when given, opens the add-a-peer sheet with it filled in.
+    /// `open`, when given, opens the first port with that number
+    /// once a peer lists it. `inviting` opens the Add Peer sheet (macOS), and
     /// `exposing` the Expose Port sheet with that port filled in (macOS).
     public init(
         store: PeerStore,
@@ -61,20 +68,16 @@ public struct PaiShoView<Controls: View>: View {
 
     public var body: some View {
         NavigationSplitView(columnVisibility: $columns) {
-            PeerList(store: store, selection: $selection, controls: controls, onAdd: { sheet = .scan })
+            PeerList(store: store, selection: $selection, controls: controls, onAdd: add)
                 .navigationTitle("Pai Sho")
                 #if os(macOS)
                 .navigationSplitViewColumnWidth(min: 220, ideal: 260)
                 #endif
                 .toolbar {
-                    // The phone scans an invitation with its camera; the Mac
-                    // pastes one, since it has no camera to point at a code.
+                    // Worded, not just an icon: this is how a peer is added.
                     ToolbarItemGroup(placement: .primaryAction) {
                         #if os(iOS)
-                        // Worded, not just an icon: this is how a peer is added.
-                        Button {
-                            sheet = .scan
-                        } label: {
+                        Button(action: add) {
                             // A toolbar shows a Label as its icon alone, so
                             // the words go in by hand.
                             HStack(spacing: 6) {
@@ -84,17 +87,7 @@ public struct PaiShoView<Controls: View>: View {
                         }
                         .accessibilityIdentifier("Scan")
                         #else
-                        Button {
-                            sheet = .invite
-                        } label: {
-                            Label("Invite", systemImage: "qrcode")
-                        }
-                        PasteButton(payloadType: String.self) { strings in
-                            let text = strings.first ?? ""
-                            Task { @MainActor in
-                                sheet = .accept(text.trimmingCharacters(in: .whitespacesAndNewlines))
-                            }
-                        }
+                        Button("Add Peer", action: add)
                         #endif
                     }
                 }
@@ -141,14 +134,15 @@ public struct PaiShoView<Controls: View>: View {
         }
         .sheet(item: $sheet) { sheet in
             switch sheet {
+            #if os(iOS)
             case .scan:
                 ScanSheet { code in self.sheet = .accept(code) }
             case .accept(let invite):
                 AcceptSheet(store: store, invite: invite)
-            case .invite:
-                #if os(macOS)
-                InviteSheet(client: store.client)
-                #endif
+            #else
+            case .add(let invite):
+                AddPeerSheet(store: store, invite: invite)
+            #endif
             }
         }
         #if os(macOS)
@@ -177,14 +171,12 @@ public struct PaiShoView<Controls: View>: View {
                 exposing = .init(port: launchExposing)
                 return
             }
+            sheet = .add(invite ?? "")
+            #else
+            if let invite { sheet = .accept(invite) }
             #endif
-            if let invite {
-                self.invite = nil
-                sheet = .accept(invite)
-            } else {
-                inviting = false
-                sheet = .invite
-            }
+            invite = nil
+            inviting = false
         }
         .onChange(of: store.peers) {
             if let port = open,
@@ -196,6 +188,18 @@ public struct PaiShoView<Controls: View>: View {
                 self.selection = nil
             }
         }
+    }
+}
+
+extension PaiShoView {
+    /// Opens the way to add a peer: the phone scans an invitation with its
+    /// camera, and the Mac shows one and takes a pasted one.
+    private func add() {
+        #if os(iOS)
+        sheet = .scan
+        #else
+        sheet = .add("")
+        #endif
     }
 }
 
@@ -332,7 +336,7 @@ struct PeerList<Controls: View>: View {
                         #if os(iOS)
                         Text("Scan an invitation.")
                         #else
-                        Text("Paste an invitation.")
+                        Text("Click Add Peer to connect another device.")
                         #endif
                     } else {
                         Text("Looking for pai-sho...")

@@ -245,6 +245,13 @@ public struct DaemonClient: Sendable {
         throw DaemonError.badResponse
     }
 
+    /// An invitation as pasted, which a terminal or a message may have broken
+    /// over lines, in one piece.
+    static func handle(fromPasted text: String) -> String {
+        text.components(separatedBy: .newlines).joined()
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     public func accept(handle: String, name: String?) async throws {
         let trimmed = handle.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw DaemonError.refused("Paste or scan an invitation.") }
