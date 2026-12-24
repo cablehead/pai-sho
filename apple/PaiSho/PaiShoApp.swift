@@ -27,9 +27,13 @@ struct PaiShoApp: App {
         client: DaemonClient(socketPath: InAppProcess.socketName),
         opensByName: false
     )
+    #if os(macOS)
+    @State private var windows = MainWindows()
+    #endif
 
     var body: some Scene {
-        WindowGroup {
+        // The id is how the Mac's menu bar icon opens a window (MainWindows).
+        WindowGroup(id: "main") {
             PaiShoView(
                 store: store,
                 invite: Self.launchInvite,
@@ -80,6 +84,7 @@ struct PaiShoApp: App {
             }
             #else
             .frame(minWidth: 720, minHeight: 480)
+            .environment(windows)
             #endif
         }
         #if os(macOS)
@@ -88,6 +93,10 @@ struct PaiShoApp: App {
             PageCommands()
             ExposeCommands()
         }
+        #endif
+
+        #if os(macOS)
+        MenuBar(store: store, process: process, windows: windows)
         #endif
     }
 
@@ -139,7 +148,7 @@ struct ProcessSection: View {
                 get: { process.running },
                 set: { on in
                     Task {
-                        if on { process.start() } else { await process.stop() }
+                        await process.turn(on: on)
                         await store.refresh()
                     }
                 }

@@ -11,7 +11,7 @@ import PaiShoKit
 /// directory before starting the process.
 @MainActor
 @Observable
-final class InAppProcess {
+final class InAppProcess: RunningSwitch {
     static let socketName = "pai-sho.sock"
 
     private(set) var running = false
@@ -62,6 +62,10 @@ final class InAppProcess {
         default:
             problem = "pai_sho_start returned \(code)"
         }
+    }
+
+    func turn(on: Bool) async {
+        if on { start() } else { await stop() }
     }
 
     /// Ask the process to stop and wait, up to five seconds, until it has.

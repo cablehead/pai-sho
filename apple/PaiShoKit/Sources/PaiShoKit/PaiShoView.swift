@@ -158,6 +158,13 @@ public struct PaiShoView<Controls: View>: View {
         .failureAlert($failure)
         .environment(\.exposeActions, exposeActions)
         .focusedSceneValue(\.exposeActions, exposeActions)
+        .onMenuBarRequest { request in
+            switch request {
+            case .item(let item): selection = item
+            // One sheet at a time: another that is open stays.
+            case .expose: if sheet == nil, exposing == nil { exposeActions.expose() }
+            }
+        }
         #endif
         .task { await store.watch() }
         .task {
