@@ -7,9 +7,9 @@ import SwiftUI
 /// its own container, opening peer pages inside the app window.
 ///
 /// Launch arguments, for driving the app by hand or from a test:
-/// `-invite <invitation>` opens the add-a-peer sheet with it, as Paste would.
+/// `-invite <invitation>` opens the add-a-peer sheet with it filled in.
 /// `-open <port>` opens the first port with that number once it is listed.
-/// `-inviting YES` opens the Invite sheet (Mac only).
+/// `-inviting YES` opens the Add Peer sheet (Mac only).
 /// `-exposing <port>` opens the Expose Port sheet with that port (Mac only).
 @main
 struct PaiShoApp: App {
