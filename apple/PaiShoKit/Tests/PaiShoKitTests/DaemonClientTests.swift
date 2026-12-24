@@ -1,5 +1,8 @@
 import Foundation
 import Testing
+#if os(macOS)
+import AppKit
+#endif
 @testable import PaiShoKit
 
 @Suite struct ListReply {
@@ -385,6 +388,32 @@ import Testing
         #expect(ExposeSheet.port("65536") == nil)
         #expect(ExposeSheet.port("0") == nil)
         #expect(ExposeSheet.port("") == nil)
+    }
+}
+#endif
+
+#if os(macOS)
+@Suite struct TheMenuBarMenu {
+    @MainActor @Test func aPortGoesByItsNameAndByItsNumberWhenThatIsShared() throws {
+        let defaults = try #require(UserDefaults(suiteName: "menu-bar-tests"))
+        defaults.removePersistentDomain(forName: "menu-bar-tests")
+        defaults.set([["key": "k", "ports": [3000, 3001, 3002, 3003]]], forKey: PeerStore.knownKey)
+        defaults.set(["k:3000": "Board", "k:3001": "Board", "k:3002": "Docs"], forKey: PeerStore.titlesKey)
+        let store = PeerStore(client: DaemonClient(socketPath: "none"), opensByName: false, defaults: defaults)
+        let names = [3000, 3001, 3002, 3003].map { MenuBarMenu.name(of: PortID(peer: "k", port: $0), in: store) }
+        #expect(names == ["Board (3000)", "Board (3001)", "Docs", "3003"])
+    }
+
+    @MainActor @Test func aRequestIsForOneWindow() {
+        let windows = MainWindows()
+        windows.activate = {}
+        let window = NSWindow()
+        // No window is open, so one is opened, and it takes the request once.
+        var opened = 0
+        windows.show(.expose) { opened += 1 }
+        #expect(opened == 1)
+        #expect(windows.take(for: window) == .expose)
+        #expect(windows.take(for: window) == nil)
     }
 }
 #endif
