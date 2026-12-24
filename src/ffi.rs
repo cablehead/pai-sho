@@ -24,6 +24,29 @@ fn c_str(ptr: *const c_char) -> Option<String> {
     )
 }
 
+/// Raise how many files this process may have open. macOS and iOS start an app
+/// at 256, and each peer port and each connection takes one. 10240 is for a
+/// system that allows no more than that per process.
+#[cfg(unix)]
+fn raise_open_files() {
+    let mut limit = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    if unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) } != 0 {
+        return;
+    }
+    let before = limit.rlim_cur;
+    for want in [65536, 10240] {
+        limit.rlim_cur = limit.rlim_max.min(want);
+        if limit.rlim_cur <= before || unsafe { libc::setrlimit(libc::RLIMIT_NOFILE, &limit) } == 0
+        {
+            return;
+        }
+    }
+    tracing::warn!("open files stay limited to {before}");
+}
+
 /// Start the process on a background thread. Returns 0 when the thread is
 /// spawned, -1 when `host` or `socket_path` is missing or `host` is not an IP,
 /// -2 when a process is already running. `key_path` may be null, in which case
@@ -47,6 +70,8 @@ pub extern "C" fn pai_sho_start(
     if RUNNING.swap(true, Ordering::SeqCst) {
         return -2;
     }
+    #[cfg(unix)]
+    raise_open_files();
     let spawned = thread::Builder::new()
         .name("pai-sho".into())
         .spawn(move || {
