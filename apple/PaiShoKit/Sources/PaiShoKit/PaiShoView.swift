@@ -8,6 +8,7 @@ public struct PaiShoView<Controls: View>: View {
     let controls: Controls
     @State private var selection: SidebarItem?
     @State private var sheet: Sheet?
+    @State private var columns = NavigationSplitViewVisibility.automatic
     #if os(macOS)
     @State private var exposing: ExposeSheet.Start?
     @State private var failure: Failure?
@@ -59,7 +60,7 @@ public struct PaiShoView<Controls: View>: View {
     }
 
     public var body: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $columns) {
             PeerList(store: store, selection: $selection, controls: controls, onAdd: { sheet = .scan })
                 .navigationTitle("Pai Sho")
                 #if os(macOS)
@@ -109,9 +110,10 @@ public struct PaiShoView<Controls: View>: View {
                         url: url,
                         onLoad: { store.opened(selection) },
                         onLeave: { self.selection = nil }
-                    ) { shown in
-                        peer.displayURL(shown, port: selection.port)
-                    }
+                    )
+                    #if os(macOS)
+                    .startsAtTheTop(besideSidebar: columns != .detailOnly)
+                    #endif
                     .overlay(alignment: .top) {
                         if live == nil {
                             Reconnecting(to: store.title(for: peer))
@@ -273,7 +275,7 @@ struct PeerList<Controls: View>: View {
                             }
                             .help(whereabouts(id))
                             .accessibilityIdentifier("port-\(port)"),
-                            peer, row: "\(peer.key)/\(port)", heading: whereabouts(id)
+                            peer, row: "\(peer.key)/\(port)", heading: whereabouts(id), page: store.url(for: id)
                         )
                     }
                 } header: {
@@ -364,12 +366,20 @@ extension PeerList {
     /// A row of a peer's, with its actions on a long press and a swipe. The
     /// confirmation to forget it points at this row, so it sits next to the
     /// finger rather than wherever the list begins.
-    /// `heading` is a line above the menu's actions.
-    func peerMenu(_ content: some View, _ peer: Peer, row: String, heading: String? = nil, swipe: Bool = true) -> some View {
+    /// `heading` is a line above the menu's actions, and `page` the address
+    /// the Mac's menu can copy.
+    func peerMenu(_ content: some View, _ peer: Peer, row: String, heading: String? = nil, page: URL? = nil, swipe: Bool = true) -> some View {
         content
             .contextMenu {
                 if let heading {
-                    Section(heading) { peerActions(peer, row: row) }
+                    Section(heading) {
+                        #if os(macOS)
+                        if let page {
+                            Button("Copy Address") { copyAddress(of: page) }
+                        }
+                        #endif
+                        peerActions(peer, row: row)
+                    }
                 } else {
                     peerActions(peer, row: row)
                 }
