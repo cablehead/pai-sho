@@ -437,4 +437,31 @@ final class PageNav {
 @MainActor
 enum Tabs {
     static var views: [URL: WKWebView] = [:]
+
+    #if os(macOS)
+    /// Load the page in the front window again. One that has never loaded has
+    /// no address of its own yet, so it starts from its port's front page.
+    static func reloadFront() {
+        guard let window = NSApp.keyWindow, let (home, view) = views.first(where: { $0.value.window === window }) else { return }
+        if view.url == nil {
+            view.load(URLRequest(url: home))
+        } else {
+            view.reload()
+        }
+    }
+    #endif
 }
+
+#if os(macOS)
+/// Reload Page, in the View menu.
+public struct PageCommands: Commands {
+    public init() {}
+
+    public var body: some Commands {
+        CommandGroup(before: .toolbar) {
+            Button("Reload Page") { Tabs.reloadFront() }
+                .keyboardShortcut("r")
+        }
+    }
+}
+#endif
