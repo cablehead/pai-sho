@@ -175,14 +175,6 @@ import Testing
         let mac = peer("mac", at: "127.0.1.2:8080")
         #expect(mac.pageURL(port: 8080, byName: false)?.absoluteString == "http://127.0.1.2:8080/")
     }
-
-    @Test func thePageShowsThePeersOwnAddress() throws {
-        let mac = peer("mac")
-        #expect(mac.displayAddress(port: 8080) == "mac.pai-sho:8080")
-        let shown = try #require(URL(string: "https://mac.localhost:52311/"))
-        #expect(mac.displayURL(shown, port: 8080) == "https://mac.pai-sho:8080/")
-        #expect(peer(nil).displayAddress(port: 8080) == "abcdefgh.pai-sho:8080")
-    }
 }
 
 @Suite struct CertificateTrust {

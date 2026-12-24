@@ -281,12 +281,10 @@ extension WebView.Coordinator: @preconcurrency QLPreviewControllerDelegate {
 }
 #endif
 
-/// The chosen port's page, with its address above it. `address` turns the
-/// URL that is loading into what to show; by default, the URL itself.
+/// The chosen port's page.
 public struct PortPage: View {
     var title: String
     var url: URL
-    var address: (URL) -> String
     var onLoad: () -> Void
     var onLeave: () -> Void
     @State private var shown: URL
@@ -299,31 +297,17 @@ public struct PortPage: View {
         title: String,
         url: URL,
         onLoad: @escaping () -> Void = {},
-        onLeave: @escaping () -> Void = {},
-        address: @escaping (URL) -> String = { $0.absoluteString }
+        onLeave: @escaping () -> Void = {}
     ) {
         self.title = title
         self.url = url
         self.onLoad = onLoad
         self.onLeave = onLeave
-        self.address = address
         _shown = State(initialValue: url)
     }
 
     public var body: some View {
         VStack(spacing: 0) {
-            #if os(macOS)
-            Text(address(shown))
-                .font(.caption.monospaced())
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal)
-                .padding(.vertical, 6)
-            Divider()
-            #endif
             WebView(url: url, shown: $shown, failure: $failure, onLoad: onLoad, nav: nav)
                 .id(url)
                 .overlay {
@@ -333,6 +317,10 @@ public struct PortPage: View {
                             systemImage: "exclamationmark.triangle",
                             description: Text(failure)
                         )
+                        #if os(macOS)
+                        // On a Mac it is only as big as its words.
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        #endif
                         .background(.background)
                     }
                 }

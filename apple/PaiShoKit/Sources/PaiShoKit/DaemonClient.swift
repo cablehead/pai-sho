@@ -109,20 +109,6 @@ public struct Peer: Identifiable, Hashable, Sendable {
         return out.isEmpty ? nil : out.lowercased()
     }
 
-    /// What to show as the address of the page for `port`: `<name>.pai-sho`
-    /// and the peer's own port number, whatever local address it opened at.
-    public func displayAddress(port: UInt16) -> String {
-        "\(title).pai-sho:\(port)"
-    }
-
-    /// `shown`, the page loading for `port`, as the user should read it: its
-    /// scheme and path at `displayAddress`.
-    public func displayURL(_ shown: URL, port: UInt16) -> String {
-        let scheme = shown.scheme ?? "http"
-        let path = shown.path.isEmpty ? "/" : shown.path
-        return "\(scheme)://\(displayAddress(port: port))\(path)"
-    }
-
     /// Whether to accept a server's certificate without checking it, for a
     /// challenge at `host:port`. Only the address the app opened a peer's page
     /// at, a `.localhost` name, qualifies. The bytes to it travel over
