@@ -92,6 +92,7 @@ impl TestDaemon {
             &dir.prefix(),
             crate::network::Network::Loopback,
             None,
+            false,
         )
         .await
         .unwrap();
@@ -736,6 +737,7 @@ async fn restart(d: TestDaemon, peers: &[&TestDaemon], at_localhost: bool) -> Te
             &_dir.prefix(),
             crate::network::Network::Loopback,
             None,
+            false,
         )
         .await
     }

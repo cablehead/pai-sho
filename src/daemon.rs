@@ -112,12 +112,15 @@ fn load_or_create_key(path: &Path) -> Result<SecretKey> {
 
 impl Daemon {
     /// Build a daemon on a production endpoint: the n0 preset, which uses
-    /// public relays and n0 DNS discovery.
+    /// public relays and n0 DNS discovery. With `localhost_only`, every peer's
+    /// ports bind at 127.0.0.1 and no address is added to the loopback
+    /// interface, which an app in the macOS or iOS sandbox cannot do.
     pub async fn new(
         host: IpAddr,
         key_path: &Path,
         network: crate::network::Network,
         name: Option<String>,
+        localhost_only: bool,
     ) -> Result<Arc<Self>> {
         let secret_key = load_or_create_key(key_path)?;
 
@@ -128,7 +131,7 @@ impl Daemon {
             .await
             .context("failed to create iroh endpoint")?;
 
-        Self::with_endpoint(endpoint, host, key_path, network, name).await
+        Self::with_endpoint(endpoint, host, key_path, network, name, localhost_only).await
     }
 
     /// Build a daemon on an endpoint the caller already bound. Tests use this
@@ -142,16 +145,9 @@ impl Daemon {
         state_prefix: &Path,
         network: crate::network::Network,
         name: Option<String>,
+        localhost_only: bool,
     ) -> Result<Arc<Self>> {
-        Self::assemble(
-            endpoint,
-            host,
-            state_prefix,
-            network,
-            name,
-            cfg!(target_os = "ios"),
-        )
-        .await
+        Self::assemble(endpoint, host, state_prefix, network, name, localhost_only).await
     }
 
     /// A test daemon that binds every peer at 127.0.0.1, as on iOS, from the
@@ -512,6 +508,7 @@ pub async fn run(
     socket_owner: Option<String>,
     socket_mode: Option<String>,
     name: Option<String>,
+    localhost_only: bool,
 ) -> Result<()> {
     // The TUN backend reads a unix tun device. Say so up front rather than
     // starting without it.
@@ -555,7 +552,7 @@ pub async fn run(
     }
 
     let key_path = key_path.unwrap_or_else(default_key_path);
-    let daemon = Daemon::new(host, &key_path, network, name).await?;
+    let daemon = Daemon::new(host, &key_path, network, name, localhost_only).await?;
 
     println!("Ticket: {}", daemon.ticket());
     info!("daemon started, host={}, key={}", host, key_path.display());
