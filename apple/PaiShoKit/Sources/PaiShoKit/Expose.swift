@@ -61,7 +61,7 @@ public struct ExposedRows: View {
     public var body: some View {
         ForEach(ports, id: \.self) { port in
             NavigationLink(value: SidebarItem.exposed(port)) {
-                PortRow(port: port, bound: store.reachable, title: names(port))
+                ThingRow(name: String(port), detail: names(port), bound: store.reachable)
             }
             .contextMenu {
                 if !store.grantees(of: port).isEmpty {

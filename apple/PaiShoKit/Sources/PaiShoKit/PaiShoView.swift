@@ -105,9 +105,9 @@ public struct PaiShoView<Controls: View>: View {
                 let live = store.url(for: selection)
                 if let url = live ?? store.reached[selection] {
                     PortPage(
-                        title: "\(store.title(for: peer)) : \(selection.port)",
+                        title: "\(store.title(for: peer)) / \(store.name(of: selection))",
                         url: url,
-                        onTitle: { store.remember(title: $0, for: selection) },
+                        onLoad: { store.opened(selection) },
                         onLeave: { self.selection = nil }
                     ) { shown in
                         peer.displayURL(shown, port: selection.port)
@@ -122,7 +122,7 @@ public struct PaiShoView<Controls: View>: View {
                     ContentUnavailableView(
                         "Not reachable yet",
                         systemImage: "network.slash",
-                        description: Text("Port \(selection.port) is not bound here yet. It is once \(store.title(for: peer)) is online.")
+                        description: Text("\(store.title(for: peer)) / \(store.name(of: selection)) opens once \(store.title(for: peer)) is online.")
                     )
                 }
             } else if case .exposed(let port) = selection {
@@ -131,9 +131,9 @@ public struct PaiShoView<Controls: View>: View {
                 #endif
             } else {
                 ContentUnavailableView(
-                    "Choose a port",
+                    "Nothing open",
                     systemImage: "network",
-                    description: Text("The page opens here.")
+                    description: Text("Choose something a peer exposes.")
                 )
             }
         }
@@ -265,10 +265,15 @@ struct PeerList<Controls: View>: View {
                         let id = PortID(peer: peer.key, port: port)
                         peerMenu(
                             NavigationLink(value: SidebarItem.port(id)) {
-                                PortRow(port: port, bound: peer.address(port: port) != nil, title: store.pageTitles[id])
+                                ThingRow(
+                                    name: store.name(of: id),
+                                    detail: store.sharesName(id) ? String(port) : nil,
+                                    bound: peer.address(port: port) != nil
+                                )
                             }
+                            .help(whereabouts(id))
                             .accessibilityIdentifier("port-\(port)"),
-                            peer, row: "\(peer.key)/\(port)"
+                            peer, row: "\(peer.key)/\(port)", heading: whereabouts(id)
                         )
                     }
                 } header: {
@@ -349,12 +354,26 @@ extension PeerList {
 }
 
 extension PeerList {
+    /// The number a row's name stands in for, and the address it answers at
+    /// here, for use outside the app: "Port 3093 at env-a.localhost:52311".
+    func whereabouts(_ id: PortID) -> String {
+        guard let url = store.url(for: id), let host = url.host, let local = url.port else { return "Port \(id.port)" }
+        return "Port \(id.port) at \(host):\(local)"
+    }
+
     /// A row of a peer's, with its actions on a long press and a swipe. The
     /// confirmation to forget it points at this row, so it sits next to the
     /// finger rather than wherever the list begins.
-    func peerMenu(_ content: some View, _ peer: Peer, row: String, swipe: Bool = true) -> some View {
+    /// `heading` is a line above the menu's actions.
+    func peerMenu(_ content: some View, _ peer: Peer, row: String, heading: String? = nil, swipe: Bool = true) -> some View {
         content
-            .contextMenu { peerActions(peer, row: row) }
+            .contextMenu {
+                if let heading {
+                    Section(heading) { peerActions(peer, row: row) }
+                } else {
+                    peerActions(peer, row: row)
+                }
+            }
             .swipeActions { if swipe { peerActions(peer, row: row) } }
             .confirmationDialog(
                 "Forget \(store.title(for: peer))?",
@@ -465,26 +484,25 @@ struct Reconnecting: View {
     }
 }
 
-/// A port, and the title its page had when last opened, greyed out until it
-/// is bound here. The local address it listens at says nothing to the user,
-/// so it isn't shown.
-struct PortRow: View {
-    var port: UInt16
+/// A row for something that can be opened, greyed out until it can be, with
+/// a detail at its end.
+struct ThingRow: View {
+    var name: String
+    var detail: String?
     var bound: Bool
-    var title: String?
 
     var body: some View {
         HStack {
-            Text(String(port))
-                .font(.body.monospacedDigit())
+            Text(name)
+                .monospacedDigit()
                 .foregroundStyle(bound ? .primary : .tertiary)
-            Spacer()
-            if let title {
-                Text(title)
+                .lineLimit(1)
+            if let detail {
+                Spacer()
+                Text(detail)
                     .font(.callout)
                     .foregroundStyle(bound ? .secondary : .tertiary)
                     .lineLimit(1)
-                    .truncationMode(.tail)
             }
         }
     }

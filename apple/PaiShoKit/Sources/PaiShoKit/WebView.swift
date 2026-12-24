@@ -16,7 +16,7 @@ struct WebView: PageRepresentable {
     var url: URL
     @Binding var shown: URL
     @Binding var failure: String?
-    var onTitle: (String) -> Void = { _ in }
+    var onLoad: () -> Void = {}
     /// Back, forward and reload for the page's controls.
     var nav: PageNav
 
@@ -40,7 +40,7 @@ struct WebView: PageRepresentable {
             view.scrollView.backgroundColor = nil
             #endif
             retries = Coordinator.maxRetries
-            if let title = view.title, !title.isEmpty { parent.onTitle(title) }
+            parent.onLoad()
         }
 
         func webView(_ view: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
@@ -287,7 +287,7 @@ public struct PortPage: View {
     var title: String
     var url: URL
     var address: (URL) -> String
-    var onTitle: (String) -> Void
+    var onLoad: () -> Void
     var onLeave: () -> Void
     @State private var shown: URL
     @State private var failure: String?
@@ -298,13 +298,13 @@ public struct PortPage: View {
     public init(
         title: String,
         url: URL,
-        onTitle: @escaping (String) -> Void = { _ in },
+        onLoad: @escaping () -> Void = {},
         onLeave: @escaping () -> Void = {},
         address: @escaping (URL) -> String = { $0.absoluteString }
     ) {
         self.title = title
         self.url = url
-        self.onTitle = onTitle
+        self.onLoad = onLoad
         self.onLeave = onLeave
         self.address = address
         _shown = State(initialValue: url)
@@ -324,7 +324,7 @@ public struct PortPage: View {
                 .padding(.vertical, 6)
             Divider()
             #endif
-            WebView(url: url, shown: $shown, failure: $failure, onTitle: onTitle, nav: nav)
+            WebView(url: url, shown: $shown, failure: $failure, onLoad: onLoad, nav: nav)
                 .id(url)
                 .overlay {
                     if let failure {
