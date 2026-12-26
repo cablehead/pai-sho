@@ -572,6 +572,53 @@ final class PaiShoUITests: XCTestCase {
         shot(photos, "4-sent")
     }
 
+    /// Shares a web page from Safari to Pai Sho, and sends it to the port that
+    /// takes text. The peer must share PAI_SHO_PORT, a site whose share target
+    /// takes text, and may share others that take only files, which must not
+    /// be listed. PAI_SHO_LINK is the page to share.
+    func testShareALink() throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let invite = env["PAI_SHO_INVITE"], let port = env["PAI_SHO_PORT"], let link = env["PAI_SHO_LINK"], let page = URL(string: link)
+        else { throw XCTSkip("set TEST_RUNNER_PAI_SHO_INVITE, _PORT and _LINK") }
+        let app = XCUIApplication()
+        app.launchArguments = ["-invite", invite]
+        app.launch()
+        let name = app.textFields["name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 10))
+        name.tap()
+        name.typeText("mac")
+        app.buttons["Accept"].tap()
+        XCTAssertTrue(app.buttons["port-\(port)"].waitForExistence(timeout: 60), "port \(port) never listed")
+        sleep(3)
+
+        let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
+        safari.open(page)
+        sleep(5)
+        attach(safari, "safari")
+        let share = safari.buttons["ShareButton"].firstMatch
+        if !share.waitForExistence(timeout: 5) { safari.buttons["MoreMenuButton"].firstMatch.tap(); sleep(1) }
+        attach(safari, "menu")
+        (share.exists ? share : safari.buttons["Share"].firstMatch).tap()
+        sleep(3)
+        attach(safari, "sheet")
+        let paiSho = safari.cells["Pai Sho"].exists ? safari.cells["Pai Sho"] : safari.buttons["Pai Sho"].firstMatch
+        XCTAssertTrue(paiSho.waitForExistence(timeout: 10), "Pai Sho not in the share sheet")
+        paiSho.tap()
+        let rows = safari.buttons.matching(NSPredicate(format: "label CONTAINS ':'"))
+        let row = rows.matching(NSPredicate(format: "label CONTAINS %@", port)).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 60), "port \(port) not listed")
+        sleep(5)
+        XCTAssertTrue(safari.staticTexts["Send the link to"].exists || safari.staticTexts["SEND THE LINK TO"].exists, "the heading names a link")
+        XCTAssertEqual(rows.matching(NSPredicate(format: "label BEGINSWITH 'mac'")).count, 1, "only the site that takes text is listed")
+        attach(safari, "pai-sho")
+        row.tap()
+        // "Sent to" shows for a second, then the sheet closes. It stays open
+        // when a send fails.
+        XCTAssertTrue(safari.staticTexts["Send the link to"].waitForNonExistence(timeout: 20), "never sent")
+        XCTAssertTrue(safari.buttons["Cancel"].waitForNonExistence(timeout: 5), "the sheet never closed")
+        attach(safari, "sent")
+    }
+
     private func attach(_ app: XCUIApplication, _ name: String) {
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = name
