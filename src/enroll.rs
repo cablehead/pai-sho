@@ -82,6 +82,11 @@ pub struct Pin {
     /// come (an iPhone app restarts on every update).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub dial: bool,
+    /// The code we presented when this peer let us in. The peer took it, so
+    /// it is spent: presented again, the peer would refuse it as stale. A
+    /// daemon started again with the same `--accept` dials by key instead.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub joined_with: Option<String>,
 }
 
 /// Pinned peers, persisted as JSON next to the daemon key
@@ -121,14 +126,35 @@ impl Pins {
         self.save(&pins)
     }
 
+    /// Note the code a peer let us in with. A key with no pin is left unpinned.
+    pub fn joined(&self, key: &str, code: &str) -> Result<()> {
+        let mut pins = self.load()?;
+        let Some(pin) = pins.iter_mut().find(|p| p.key == key) else {
+            return Ok(());
+        };
+        pin.joined_with = Some(code.to_string());
+        self.save(&pins)
+    }
+
+    /// Whether this peer already let us in with this code.
+    pub fn joined_with(&self, key: &str, code: &str) -> bool {
+        self.load().is_ok_and(|pins| {
+            pins.iter()
+                .any(|p| p.key == key && p.joined_with.as_deref() == Some(code))
+        })
+    }
+
     fn put(&self, key: &str, label: Option<&str>, dial: bool) -> Result<()> {
         let mut pins = self.load()?;
-        let dial = dial || pins.iter().any(|p| p.key == key && p.dial);
+        let was = pins.iter().find(|p| p.key == key);
+        let dial = dial || was.is_some_and(|p| p.dial);
+        let joined_with = was.and_then(|p| p.joined_with.clone());
         pins.retain(|p| p.key != key);
         pins.push(Pin {
             key: key.to_string(),
             label: label.map(|l| l.to_string()),
             dial,
+            joined_with,
         });
         self.save(&pins)
     }
@@ -215,6 +241,16 @@ mod tests {
         assert!(k4.dial);
         assert_eq!(k4.label.as_deref(), Some("phone"));
         assert!(!loaded.iter().any(|p| p.key == "nope"));
+
+        // the code a peer let us in with is kept through a later re-pin,
+        // and only that code counts as spent
+        pins.joined("k3", "code1").unwrap();
+        pins.add("k3", Some("chunker")).unwrap();
+        assert!(pins.joined_with("k3", "code1"));
+        assert!(!pins.joined_with("k3", "code2"));
+        assert!(!pins.joined_with("k4", "code1"));
+        pins.joined("nope", "code1").unwrap();
+        assert!(!pins.load().unwrap().iter().any(|p| p.key == "nope"));
 
         // and a pins file from before `dial` existed still loads
         std::fs::write(dir.join("old.json"), r#"[{"key":"k9","label":null}]"#).unwrap();

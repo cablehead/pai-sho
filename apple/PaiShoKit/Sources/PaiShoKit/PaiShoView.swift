@@ -138,7 +138,7 @@ public struct PaiShoView<Controls: View>: View {
             case .scan:
                 ScanSheet { code in self.sheet = .accept(code) }
             case .accept(let invite):
-                AcceptSheet(store: store, invite: invite)
+                AcceptSheet(store: store, invite: invite) { self.sheet = .scan }
             #else
             case .add(let invite):
                 AddPeerSheet(store: store, invite: invite)
@@ -292,6 +292,17 @@ struct PeerList<Controls: View>: View {
                 } header: {
                     peerMenu(PeerHeader(title: store.title(for: peer), status: store.status(of: peer), path: peer.path), peer, row: "\(peer.key)/header", swipe: false)
                         .accessibilityIdentifier("peer-\(store.title(for: peer))")
+                }
+            }
+            if !store.refused.isEmpty {
+                Section {
+                    ForEach(store.refused) { refused in
+                        RefusedRow(refused: refused)
+                    }
+                } header: {
+                    Text("Turned away")
+                } footer: {
+                    Text("Tried to connect without a live invitation of yours.")
                 }
             }
             Section {
@@ -482,6 +493,30 @@ struct PeerHeader: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
+    }
+}
+
+/// A key turned away at the door: the start of the key, why, and how often.
+struct RefusedRow: View {
+    var refused: Refused
+
+    var body: some View {
+        HStack {
+            Text(refused.key.prefix(8))
+                .font(.body.monospaced())
+            Text(refused.why)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            Spacer()
+            Text(refused.count == 1 ? "once" : "\(refused.count) tries")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Text(refused.last, style: .time)
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+        }
+        .accessibilityIdentifier("refused-\(refused.key.prefix(8))")
     }
 }
 
