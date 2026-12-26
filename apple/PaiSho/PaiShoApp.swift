@@ -171,7 +171,7 @@ struct ProcessSection: View {
             #endif
         } header: {
             #if os(iOS)
-            Text("This phone")
+            Text(UIDevice.current.userInterfaceIdiom == .pad ? "This iPad" : "This phone")
             #else
             Text("This Mac")
             #endif

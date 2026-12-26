@@ -50,6 +50,11 @@ final class PaiShoUITests: XCTestCase {
               let peer = env["PAI_SHO_SHOTS_NAME"], let expect = env["PAI_SHO_EXPECT"]
         else { throw XCTSkip("set TEST_RUNNER_PAI_SHO_SHOTS_NAME, _INVITE, _PORT and _EXPECT") }
 
+        // Upright, an iPad folds the peer list away. Sideways, it shows the
+        // list beside the page.
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            XCUIDevice.shared.orientation = .landscapeLeft
+        }
         let app = XCUIApplication()
         app.launchArguments = ["-invite", invite]
         app.launch()
@@ -61,7 +66,7 @@ final class PaiShoUITests: XCTestCase {
         sleep(1)
         if tip.exists { tip.tap() }
         name.typeText(peer)
-        attach(app, "1-add")
+        attachScreen("1-add")
         app.buttons["Accept"].tap()
 
         let row = app.buttons["port-\(port)"]
@@ -69,11 +74,11 @@ final class PaiShoUITests: XCTestCase {
         expectation(for: NSPredicate(format: "isHittable == true"), evaluatedWith: row)
         waitForExpectations(timeout: 60)
         sleep(2)
-        attach(app, "2-peers")
+        attachScreen("2-peers")
         row.tap()
         XCTAssertTrue(app.webViews.staticTexts[expect].waitForExistence(timeout: 30), "page never showed \(expect)")
         sleep(2)
-        attach(app, "3-page")
+        attachScreen("3-page")
     }
 
     /// An invitation that expired is refused, with a message, and adds no
@@ -619,6 +624,15 @@ final class PaiShoUITests: XCTestCase {
         XCTAssertTrue(safari.staticTexts["Send the link to"].waitForNonExistence(timeout: 20), "never sent")
         XCTAssertTrue(safari.buttons["Cancel"].waitForNonExistence(timeout: 5), "the sheet never closed")
         attach(safari, "sent")
+    }
+
+    /// The whole screen: an app's own picture is cut off when an iPad is
+    /// sideways. This one is whole, but lies on its side: `sips -r 270`.
+    private func attachScreen(_ name: String) {
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
     }
 
     private func attach(_ app: XCUIApplication, _ name: String) {
