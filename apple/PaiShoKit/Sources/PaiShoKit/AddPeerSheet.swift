@@ -10,6 +10,8 @@ struct AddPeerSheet: View {
     let store: PeerStore
     /// Fills the box, when the sheet opens with an invitation.
     let invite: String
+    /// Opens showing a refusal, as after a dead code.
+    var refused = false
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -18,7 +20,7 @@ struct AddPeerSheet: View {
                 InviteSide(client: store.client)
                     .frame(maxWidth: .infinity)
                 Divider()
-                AcceptSide(store: store, invite: invite)
+                AcceptSide(store: store, invite: invite, refused: refused)
                     .frame(maxWidth: .infinity)
             }
             .fixedSize(horizontal: false, vertical: true)
@@ -149,21 +151,24 @@ private struct InviteSide: View {
     }
 }
 
-/// Takes up an invitation another device made.
+/// Takes up an invitation another device made, and waits for its answer. A
+/// refused invitation is said so here, with a button to paste a new one.
 private struct AcceptSide: View {
     let store: PeerStore
     @State private var invite: String
     @State private var name = ""
     @State private var busy = false
     @State private var problem: String?
+    @State private var refused: Bool
     @Environment(\.dismiss) private var dismiss
     @FocusState private var focus: Field?
 
     enum Field { case invite, name }
 
-    init(store: PeerStore, invite: String) {
+    init(store: PeerStore, invite: String, refused: Bool) {
         self.store = store
         _invite = State(initialValue: invite)
+        _refused = State(initialValue: refused)
     }
 
     private var handle: String { DaemonClient.handle(fromPasted: invite) }
@@ -178,6 +183,7 @@ private struct AcceptSide: View {
                 .lineLimit(5, reservesSpace: true)
                 .autocorrectionDisabled()
                 .focused($focus, equals: .invite)
+                .onChange(of: invite) { if !handle.isEmpty { refused = false } }
                 .accessibilityIdentifier("invite")
             HStack {
                 TextField("Name", text: $name, prompt: Text("Its name (optional)"))
@@ -192,7 +198,13 @@ private struct AcceptSide: View {
                     .accessibilityIdentifier("add")
             }
             if busy {
-                ProgressView().controlSize(.small)
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("Waiting for it to answer...")
+                }
+            }
+            if refused {
+                RefusedNotice { invite = $0 }
             }
             if let problem {
                 Text(problem)
@@ -208,10 +220,17 @@ private struct AcceptSide: View {
         guard !busy, !handle.isEmpty else { return }
         busy = true
         problem = nil
+        refused = false
         Task {
             do {
-                try await store.accept(handle: handle, name: name)
-                dismiss()
+                if case .refused = try await store.accept(handle: handle, name: name) {
+                    // The code is spent or expired. Clear it, so Add waits
+                    // for a new one.
+                    invite = ""
+                    refused = true
+                } else {
+                    dismiss()
+                }
             } catch {
                 problem = error.localizedDescription
             }

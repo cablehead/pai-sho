@@ -28,8 +28,12 @@ import Testing
     }
 
     @Test func aRefusedInvitation() throws {
-        let notice = RefusedNotice(onPaste: { _ in }).padding(20)
-        try render(notice, size: CGSize(width: 460, height: 160), to: "invitation-refused.png")
+        let store = PeerStore(
+            client: DaemonClient(socketPath: "/nonexistent"),
+            opensByName: true,
+            defaults: UserDefaults(suiteName: "pai-sho-snapshots")!
+        )
+        try render(AddPeerSheet(store: store, invite: "", refused: true), size: CGSize(width: 640, height: 420), to: "add-peer-refused.png")
     }
 
     @Test func keysTurnedAway() throws {
