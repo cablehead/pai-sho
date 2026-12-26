@@ -76,9 +76,9 @@ final class PaiShoUITests: XCTestCase {
         attach(app, "3-page")
     }
 
-    /// An invitation that expired leaves its peer stuck connecting. A fresh
-    /// one from the same machine still goes through, and a long press on a
-    /// peer forgets it.
+    /// An invitation that expired is refused, with a message, and adds no
+    /// peer. A fresh one from the same machine goes through, and a long press
+    /// on a peer forgets it.
     func testExpiredInvitation() throws {
         let env = ProcessInfo.processInfo.environment
         guard let invite = env["PAI_SHO_INVITE"], let port = env["PAI_SHO_PORT"],
@@ -101,16 +101,18 @@ final class PaiShoUITests: XCTestCase {
         }
 
         var app = take(stale, as: "old")
-        let old = app.descendants(matching: .any)["peer-old"].firstMatch
-        XCTAssertTrue(old.waitForExistence(timeout: 10))
-        sleep(4)
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'connecting'")).firstMatch.exists)
-        attach(app, "1-stuck")
+        let refusal = app.staticTexts["This invitation has expired or was already used."]
+        XCTAssertTrue(refusal.waitForExistence(timeout: 20), "the refusal was never shown")
+        XCTAssertFalse(app.buttons["Accept"].isEnabled, "the dead code is still there to accept")
+        XCTAssertTrue(app.buttons["Scan a new one"].exists)
+        attach(app, "1-refused")
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(app.staticTexts["No peers"].waitForExistence(timeout: 5), "a refused invitation left a peer behind")
 
         app.terminate()
         app = take(invite, as: "demo")
         XCTAssertTrue(app.buttons["port-\(port)"].waitForExistence(timeout: 60), "a fresh invitation never got through")
-        XCTAssertTrue(app.descendants(matching: .any)["peer-demo"].exists, "the fresh name didn't replace the old one")
+        XCTAssertTrue(app.descendants(matching: .any)["peer-demo"].exists, "the peer isn't under the name it was given")
         sleep(2)
         attach(app, "2-fresh")
 
