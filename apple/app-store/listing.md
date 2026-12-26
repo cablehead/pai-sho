@@ -87,40 +87,38 @@ The app runs on Macs with Apple silicon, on macOS 14 or later.
 
 ### Promotional text (170 max)
 
-Open web pages served on your other machines, and share your Mac's ports with
-the devices you pick. Peer to peer, with no account and no open ports.
+Open web pages that run on your other machines, and let the devices you choose
+open ports on your Mac. You don't need an account.
 
 ### Description (4000 max)
 
-Pai Sho connects your Mac to your other devices. It opens web pages they
-serve, such as a build dashboard, a dev server or a home server's admin page,
-and lets them open ports on your Mac.
+Pai Sho connects your Mac to your other devices. You can open web pages that
+run on them, and let them open ports on your Mac.
 
-Click Add Peer to connect a device. Either side can make the invitation, and
-the other scans its QR code or pastes it. An invitation works once, for 5
-minutes.
+To connect a device, click Add Peer. One side makes an invitation, and the
+other scans its QR code or pastes it. An invitation works once and expires
+after 5 minutes.
 
-The pages a device shares are listed under its name by title. Click one to
-open it in Pai Sho, or right-click it to copy its address for another browser.
-Pai Sho's icon in the menu bar lists them too.
+The sidebar lists each device with the pages it shares. Click a page to open
+it in Pai Sho, or right-click it to copy its address for your browser. The
+menu bar icon lists the same pages.
 
-To share a port on your Mac, such as a dev server on port 8080, click Expose
+To share a port on your Mac, such as a web server on port 8080, click Expose
 Port and tick the devices that can open it. They can open it while Pai Sho is
 running.
 
-Neither side needs an account, a public IP, or an open inbound port. Devices
-connect directly when they can, and through a relay when they can't. Traffic
-is end-to-end encrypted with QUIC and TLS 1.3. A port is reachable only by
-the devices it's granted to.
+You don't need an account, a public IP address or a change to your router.
+Devices connect directly when they can. When they can't, the traffic goes
+through a relay server. It is encrypted all the way between your devices, so
+the relay can't read it.
 
-Pai Sho has no accounts and collects no data.
+Pai Sho collects no data.
 
-A Linux or Windows machine, or a server, runs pai-sho, a command-line tool,
-in place of the app. The tool and the app are open source, under the MIT
-licence: github.com/cablehead/pai-sho.
+On Linux, Windows and servers, use the pai-sho command-line tool. The app and
+the tool are open source, under the MIT licence: github.com/cablehead/pai-sho.
 
-Pai Sho uses iroh, an open-source networking library by number 0
-(n0.computer), with thanks. Pai Sho is not an official iroh project.
+Pai Sho is built with iroh, by number 0 (n0.computer), but is not an official
+iroh project.
 
 ### Keywords (100 max)
 
