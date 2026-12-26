@@ -13,6 +13,7 @@
 		A60000000000000000000005 /* PaiShoUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000008 /* PaiShoUITests.swift */; };
 		A60000000000000000000007 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000000D /* Assets.xcassets */; };
 		A60000000000000000000008 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000000E /* PrivacyInfo.xcprivacy */; };
+		A60000000000000000000020 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000000E /* PrivacyInfo.xcprivacy */; };
 		A60000000000000000000009 /* Acknowledgements.txt in Resources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000000F /* Acknowledgements.txt */; };
 		A6000000000000000000000A /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000010 /* ShareViewController.swift */; };
 		A6000000000000000000000B /* PaiShoKit in Frameworks */ = {isa = PBXBuildFile; productRef = B20000000000000000000002 /* PaiShoKit */; };
@@ -209,6 +210,7 @@
 				A2000000000000000000000B /* Build pai-sho */,
 				A20000000000000000000009 /* Sources */,
 				A20000000000000000000008 /* Frameworks */,
+				A20000000000000000000020 /* Resources */,
 				A2000000000000000000000C /* Stamp build number */,
 			);
 			buildRules = (
@@ -269,6 +271,14 @@
 				A60000000000000000000007 /* Assets.xcassets in Resources */,
 				A60000000000000000000008 /* PrivacyInfo.xcprivacy in Resources */,
 				A60000000000000000000009 /* Acknowledgements.txt in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A20000000000000000000020 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A60000000000000000000020 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
