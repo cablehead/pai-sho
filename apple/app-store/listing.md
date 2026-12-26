@@ -26,42 +26,42 @@ size is scaled from those. `testStoreScreenshots` takes them.
 
 ### Promotional text (170 max)
 
-Open web pages served on your own machines from your iPhone or iPad. Peer to
-peer, with no account and no open ports.
+Open web pages that run on your own machines, at home or away. You don't need
+an account.
 
 ### What's New in 0.6.0 (4000 max)
 
-- Share photos, files, links and text from other apps to a page on your
-  machine. The page has to accept shares, with a web share target.
+- Share a photo, file, link or text from another app to a web page on your
+  machine, if the page can receive shares.
 - Pages are listed by title instead of port number.
-- A PDF, picture or other file linked from a page opens in Quick Look, to
-  print or save it.
-- An invitation that has expired or was already used is refused with a
-  message, and you can scan or paste a new one.
-- An online machine says if it's connected directly or through a relay.
-- Fixed: the app crashed at launch on iOS and iPadOS 17 and 18.
+- PDFs, pictures and other files open in Quick Look, where you can print or
+  save them.
+- If an invitation has expired or was already used, the app tells you and lets
+  you scan or paste a new one.
+- The app shows whether each machine is connected directly or through a relay
+  server.
+- Fixed: the app crashed when it opened on iOS and iPadOS 17 and 18.
 - Fixed: the app used more memory the longer it ran.
 
 ### Description (4000 max)
 
-Pai Sho opens web pages served on your own machines: a build dashboard, a
-dev server, a home server's admin page.
+Pai Sho opens web pages that run on your own machines, such as a home server's
+admin page or a site you're building.
 
-The machine runs pai-sho, a command-line tool, and makes an invitation. Scan
-its QR code with the app and give the machine a name. The pages it shares
-are listed under that name by title. Tap one to open it.
+Install pai-sho, the command-line tool, on the machine. It makes an
+invitation. Scan its QR code with the app, and give the machine a name. The
+app then lists the pages the machine shares. Tap a page to open it.
 
-Share a photo, a file, a link or text from another app, and Pai Sho sends it
-to a page on your machine. The page has to accept shares, with a web share
-target. A PDF or picture linked from a page opens in Quick Look, to print or
-save it.
+You can share a photo, file, link or text from another app to a page on your
+machine, if the page can receive shares. PDFs and pictures open in Quick Look,
+where you can print or save them.
 
-Neither side needs an account, a public IP, or an open inbound port. Devices
-connect directly when they can, and through a relay when they can't. Traffic
-is end-to-end encrypted with QUIC and TLS 1.3. A port is reachable only by
-the devices it's granted to.
+You don't need an account, a public IP address or a change to your router.
+Only the devices you choose can connect. They connect directly when they can.
+When they can't, the traffic goes through a relay server. It is encrypted all
+the way between your devices, so the relay can't read it.
 
-Pai Sho has no accounts and collects no data.
+Pai Sho collects no data.
 
 To set up a Mac or Linux machine:
 
@@ -70,8 +70,8 @@ To set up a Mac or Linux machine:
     pai-sho invite --qr --expose 8080 (in another terminal)
 
 Pai Sho is open source, under the MIT licence: github.com/cablehead/pai-sho.
-It uses iroh, an open-source networking library by number 0 (n0.computer),
-with thanks. Pai Sho is not an official iroh project.
+It is built with iroh, by number 0 (n0.computer), but is not an official iroh
+project.
 
 ### Keywords (100 max)
 
