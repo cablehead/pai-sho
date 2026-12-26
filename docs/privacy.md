@@ -1,6 +1,6 @@
 # Pai Sho privacy policy
 
-Last updated: November 16, 2026
+Last updated: December 26, 2026
 
 Pai Sho connects your own devices to each other and forwards ports between
 them. It is made by cross.stream (Andy Gayton).
@@ -19,7 +19,15 @@ what you send between your devices.
   ports they share with you are kept on the device.
 - **Settings.** A few app settings are kept on the device.
 
-Deleting the app deletes all of these.
+On the iPhone and iPad, a copy of the key and the peers is also kept in the
+device's keychain, so that the share sheet can reach your peers.
+
+On the iPhone and iPad, deleting the app deletes all of these except the
+keychain copy, which the system keeps. Only Pai Sho can read it. On the Mac,
+deleting the app leaves them in its folder,
+`~/Library/Containers/stream.cross.pai-sho`, until you delete that too.
+
+To cut a device off from your other devices, forget it on each of them.
 
 ## What goes over the network
 
