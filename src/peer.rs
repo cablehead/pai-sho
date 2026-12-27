@@ -5,7 +5,7 @@
 //! a valid enrollment token. Anyone else is refused -- no announcement, no
 //! tunnel.
 
-use crate::core::accept::{self as join, Joining, Verdict};
+use crate::core::accept::{self as join, Joining};
 use crate::core::backoff::Backoff;
 use crate::core::dial::{self, Keep, Reach};
 use crate::core::refusals::Refusals;
@@ -88,11 +88,10 @@ struct Peer {
     enroll_token: std::sync::Mutex<Option<String>>,
     /// Wakes the connection loop to dial now, when a new code arrives.
     redial: Notify,
-    /// Enrolls heard from it, and a wake for each. A peer that dials in waits
-    /// for its first one before we announce: if it carries a stale code, it
-    /// is refused before it hears it was let in.
-    enrolls: AtomicU64,
-    enroll_heard: Notify,
+    /// Enrolls heard from it. A peer that dials in waits for its first one
+    /// before we announce: if it carries a stale code, it is refused before it
+    /// hears it was let in.
+    enrolls: watch::Sender<u64>,
     connection: RwLock<Option<Connection>>,
     /// Who opened the connection above. Written under its write lock, so the
     /// two move together.
@@ -147,8 +146,7 @@ impl Peer {
             dialing: AtomicBool::new(false),
             enroll_token: std::sync::Mutex::new(enroll_token),
             redial: Notify::new(),
-            enrolls: AtomicU64::new(0),
-            enroll_heard: Notify::new(),
+            enrolls: watch::Sender::new(0),
             connection: RwLock::new(connection),
             conn_dialed_by_us: AtomicBool::new(false),
             exposed_ports: RwLock::new(Vec::new()),
@@ -320,33 +318,21 @@ impl PeerManager {
             .unwrap_or(0);
         let peer = self.take_up(endpoint_id, name, code).await?;
         let mut heard = peer.joining.subscribe();
-        let deadline = tokio::time::Instant::now() + wait;
-        let verdict = loop {
-            let timed_out = tokio::time::Instant::now() >= deadline;
-            let connected = peer
-                .connection
-                .read()
-                .await
-                .as_ref()
-                .is_some_and(|c| c.close_reason().is_none());
-            let now = heard.borrow_and_update().clone();
-            if let Some(verdict) = join::verdict(&now, baseline, timed_out, connected) {
-                break verdict;
-            }
-            // Wake on news, or soon after, to look at the clock again.
-            let soon = tokio::time::Instant::now() + Duration::from_millis(250);
-            let _ = tokio::time::timeout_at(deadline.min(soon), heard.changed()).await;
+        let _ = tokio::time::timeout(wait, heard.wait_for(|now| now.answered(baseline))).await;
+        let connected = peer
+            .connection
+            .read()
+            .await
+            .as_ref()
+            .is_some_and(|c| c.close_reason().is_none());
+        let now = heard.borrow().clone();
+        let joined = Accepted::Joined {
+            name: peer
+                .label()
+                .unwrap_or_else(|| crate::core::session::default_name(&endpoint_id)),
+            ports: peer.exposed_ports.read().await.clone(),
         };
-        Ok(match verdict {
-            Verdict::Joined => Accepted::Joined {
-                name: peer
-                    .label()
-                    .unwrap_or_else(|| crate::core::session::default_name(&endpoint_id)),
-                ports: peer.exposed_ports.read().await.clone(),
-            },
-            Verdict::Refused(reason) => Accepted::Refused { reason },
-            Verdict::Pending { turned_away } => Accepted::Pending { turned_away },
-        })
+        Ok(now.outcome(baseline, connected, joined))
     }
 
     async fn take_up(
@@ -783,8 +769,7 @@ impl PeerManager {
                         manager.evict(&peer.endpoint_id, reason.as_str()).await;
                     }
                 }
-                peer.enrolls.fetch_add(1, Ordering::Relaxed);
-                peer.enroll_heard.notify_waiters();
+                peer.enrolls.send_modify(|n| *n += 1);
             }
             PeerMessage::Error(e) => {
                 error!("peer error: {}", e);
@@ -1228,7 +1213,7 @@ impl PeerManager {
         // ENROLL_WORD_WAIT passes (an older client may say nothing). A stale
         // code in that Enroll gets it refused and forgotten before it hears
         // it was let in.
-        let heard = peer.enrolls.load(Ordering::Relaxed);
+        let mut enrolls = peer.enrolls.subscribe();
         peer.conn_notify.notify_one();
         info!("{} reconnected", remote_id);
 
@@ -1239,19 +1224,7 @@ impl PeerManager {
         if !announce.is_empty() {
             let manager = self.clone();
             tokio::spawn(async move {
-                let deadline = tokio::time::Instant::now() + ENROLL_WORD_WAIT;
-                loop {
-                    // Register before looking, so a wake in between isn't lost.
-                    let wake = peer.enroll_heard.notified();
-                    tokio::pin!(wake);
-                    wake.as_mut().enable();
-                    if peer.enrolls.load(Ordering::Relaxed) != heard {
-                        break;
-                    }
-                    if tokio::time::timeout_at(deadline, wake).await.is_err() {
-                        break;
-                    }
-                }
+                let _ = tokio::time::timeout(ENROLL_WORD_WAIT, enrolls.changed()).await;
                 let live = peer.connection.read().await.as_ref().is_some_and(|c| {
                     c.stable_id() == conn.stable_id() && c.close_reason().is_none()
                 });

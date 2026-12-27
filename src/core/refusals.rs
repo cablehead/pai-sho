@@ -53,12 +53,7 @@ impl Refusals {
             last: now,
         });
         if self.entries.len() > MAX {
-            let oldest = self
-                .entries
-                .iter()
-                .enumerate()
-                .min_by_key(|(_, e)| e.last)
-                .map(|(i, _)| i);
+            let oldest = (0..self.entries.len()).min_by_key(|&i| self.entries[i].last);
             if let Some(i) = oldest {
                 self.entries.remove(i);
             }
