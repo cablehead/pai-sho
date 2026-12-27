@@ -10,7 +10,7 @@
 //! src/core/session.rs, without any of this machinery.
 
 use crate::daemon::Daemon;
-use crate::protocol::{Accepted, Request, Response, ALPN, VERSION};
+use crate::protocol::{Accepted, ListInfo, Request, Response, ALPN, VERSION};
 use iroh::address_lookup::memory::MemoryLookup;
 use iroh::endpoint::{presets, PortmapperConfig};
 use iroh::{Endpoint, EndpointAddr, RelayMode};
@@ -111,6 +111,61 @@ impl TestDaemon {
     async fn request(&self, req: Request) -> Response {
         self.daemon.handle_request(req).await
     }
+
+    async fn list(&self) -> ListInfo {
+        match self.request(Request::List).await {
+            Response::List(list) => list,
+            other => panic!("expected a list, got {:?}", other),
+        }
+    }
+
+    /// Make an invitation that calls whoever takes it up `name` and grants
+    /// them `expose`.
+    async fn invite(&self, name: Option<&str>, expose: Vec<u16>) -> String {
+        let name = name.map(str::to_string);
+        match self
+            .request(Request::Invite {
+                key: None,
+                name,
+                expose,
+            })
+            .await
+        {
+            Response::Invite(invite) => invite,
+            other => panic!("expected an invitation, got {:?}", other),
+        }
+    }
+
+    /// Take up an invitation, or a bare key, without waiting for the answer.
+    async fn accept(&self, handle: &str, name: Option<&str>) {
+        match self.request(accept_request(handle, name, false)).await {
+            Response::Ok => {}
+            other => panic!("accept failed: {:?}", other),
+        }
+    }
+
+    /// Take up an invitation and wait for the answer.
+    async fn join(&self, handle: &str, name: Option<&str>) -> Accepted {
+        match self.request(accept_request(handle, name, true)).await {
+            Response::Accepted(accepted) => accepted,
+            other => panic!("expected an answer, got {:?}", other),
+        }
+    }
+}
+
+fn accept_request(handle: &str, name: Option<&str>, wait: bool) -> Request {
+    Request::Accept {
+        handle: handle.to_string(),
+        name: name.map(str::to_string),
+        wait,
+    }
+}
+
+/// What `accept` answers for a dead code.
+fn refused() -> Accepted {
+    Accepted::Refused {
+        reason: "not authorized".to_string(),
+    }
 }
 
 /// Two daemons that can find each other, and nothing else.
@@ -128,29 +183,8 @@ async fn pair(host: IpAddr) -> (TestDaemon, TestDaemon) {
 /// Link `b` to `a` the way an operator would: `a` extends an invitation and
 /// `b` takes it up.
 async fn enroll(a: &TestDaemon, b: &TestDaemon, name: &str) {
-    let invite = match a
-        .request(Request::Invite {
-            key: None,
-            name: Some(name.to_string()),
-            expose: vec![],
-        })
-        .await
-    {
-        Response::Invite(i) => i,
-        other => panic!("expected an invitation, got {:?}", other),
-    };
-
-    match b
-        .request(Request::Accept {
-            wait: false,
-            handle: invite,
-            name: Some("a".to_string()),
-        })
-        .await
-    {
-        Response::Ok => {}
-        other => panic!("accept failed: {:?}", other),
-    }
+    let invite = a.invite(Some(name), vec![]).await;
+    b.accept(&invite, Some("a")).await;
 }
 
 /// A TCP echo server on 127.0.0.1, standing in for whatever a daemon forwards
@@ -333,12 +367,8 @@ async fn list_shows_our_version_and_the_peers() {
     enroll(&a, &b, "b").await;
 
     until(20, || async {
-        let Response::List(a_list) = a.request(Request::List).await else {
-            return None;
-        };
-        let Response::List(b_list) = b.request(Request::List).await else {
-            return None;
-        };
+        let a_list = a.list().await;
+        let b_list = b.list().await;
         let a_sees_b = a_list.peers.iter().find(|p| p.key == b.key())?;
         let b_sees_a = b_list.peers.iter().find(|p| p.key == a.key())?;
         (a_list.daemon == VERSION
@@ -357,9 +387,7 @@ async fn a_peer_on_loopback_lists_as_direct() {
 
     // Relays are off in these tests, so the only path is the direct one.
     until(20, || async {
-        let Response::List(list) = a.request(Request::List).await else {
-            return None;
-        };
+        let list = a.list().await;
         let b_row = list.peers.iter().find(|p| p.key == b.key())?;
         (b_row.online && b_row.path.as_deref() == Some("direct")).then_some(())
     })
@@ -371,12 +399,7 @@ async fn an_unenrolled_peer_is_refused() {
     let (a, b) = pair(IpAddr::V4(Ipv4Addr::LOCALHOST)).await;
 
     // b reaches for a by key alone, with no invitation. a admits nothing.
-    b.request(Request::Accept {
-        wait: false,
-        handle: a.key(),
-        name: None,
-    })
-    .await;
+    b.accept(&a.key(), None).await;
 
     tokio::time::sleep(Duration::from_millis(500)).await;
 
@@ -420,12 +443,7 @@ async fn a_peer_added_before_its_daemon_is_up_is_still_recorded() {
 
     // A key that resolves to nothing: the dial cannot succeed.
     let absent = iroh::SecretKey::from_bytes(&[7u8; 32]).public().to_string();
-    b.request(Request::Accept {
-        wait: false,
-        handle: absent.clone(),
-        name: None,
-    })
-    .await;
+    b.accept(&absent, None).await;
 
     let peers = b.daemon.peers().list().await;
     assert_eq!(peers.len(), 1);
@@ -475,25 +493,10 @@ async fn an_invitation_can_bring_its_own_grant() {
     let (a, b) = pair(IpAddr::V4(Ipv4Addr::LOCALHOST)).await;
 
     // One command on a: the invitation carries the grant.
-    let invite = match a
-        .request(Request::Invite {
-            key: None,
-            name: Some("b".into()),
-            expose: vec![port],
-        })
-        .await
-    {
-        Response::Invite(i) => i,
-        other => panic!("expected an invitation, got {:?}", other),
-    };
+    let invite = a.invite(Some("b"), vec![port]).await;
 
     // One command on b, and the port is reachable. No expose step.
-    b.request(Request::Accept {
-        wait: false,
-        handle: invite,
-        name: Some("a".into()),
-    })
-    .await;
+    b.accept(&invite, Some("a")).await;
 
     let addr = bound_addr(&b, port).await;
     let mut sock = TcpStream::connect(addr).await.unwrap();
@@ -513,28 +516,8 @@ async fn a_known_peer_taking_a_fresh_invitation_gets_its_grant() {
     let b_key = b.key();
     until(20, || sees_online(&a, &b_key, "b")).await;
 
-    let invite = match a
-        .request(Request::Invite {
-            key: None,
-            name: None,
-            expose: vec![port],
-        })
-        .await
-    {
-        Response::Invite(i) => i,
-        other => panic!("expected an invitation, got {:?}", other),
-    };
-    match b
-        .request(Request::Accept {
-            wait: false,
-            handle: invite,
-            name: None,
-        })
-        .await
-    {
-        Response::Ok => {}
-        other => panic!("accept failed: {:?}", other),
-    }
+    let invite = a.invite(None, vec![port]).await;
+    b.accept(&invite, None).await;
 
     let addr = bound_addr(&b, port).await;
     let mut sock = TcpStream::connect(addr).await.unwrap();
@@ -552,31 +535,14 @@ async fn a_known_peer_taking_a_fresh_invitation_gets_its_grant() {
 async fn accept_answers_joined_with_the_ports() {
     let port = echo_server().await;
     let (a, b) = pair(IpAddr::V4(Ipv4Addr::LOCALHOST)).await;
-    let invite = match a
-        .request(Request::Invite {
-            key: None,
-            name: None,
-            expose: vec![port],
-        })
-        .await
-    {
-        Response::Invite(i) => i,
-        other => panic!("expected an invitation, got {:?}", other),
-    };
-    match b
-        .request(Request::Accept {
-            wait: true,
-            handle: invite,
-            name: Some("a".to_string()),
-        })
-        .await
-    {
-        Response::Accepted(Accepted::Joined { name, ports }) => {
-            assert_eq!(name, "a");
-            assert_eq!(ports, vec![port]);
+    let invite = a.invite(None, vec![port]).await;
+    assert_eq!(
+        b.join(&invite, Some("a")).await,
+        Accepted::Joined {
+            name: "a".to_string(),
+            ports: vec![port],
         }
-        other => panic!("expected joined, got {:?}", other),
-    }
+    );
 }
 
 /// A dead code is refused, and `accept` says so instead of leaving a peer
@@ -586,25 +552,10 @@ async fn a_dead_code_is_refused_and_nothing_is_kept() {
     let (a, b) = pair(IpAddr::V4(Ipv4Addr::LOCALHOST)).await;
     // A well-formed invitation whose code `a` never minted.
     let dead = format!("{}.{}", a.key(), "00".repeat(16));
-    match b
-        .request(Request::Accept {
-            wait: true,
-            handle: dead,
-            name: None,
-        })
-        .await
-    {
-        Response::Accepted(Accepted::Refused { reason }) => {
-            assert_eq!(reason, "not authorized")
-        }
-        other => panic!("expected refused, got {:?}", other),
-    }
+    assert_eq!(b.join(&dead, None).await, refused());
     assert!(b.daemon.peers().list().await.is_empty());
     let b_key = b.key();
-    let refused = match a.request(Request::List).await {
-        Response::List(info) => info.refused,
-        other => panic!("expected a list, got {:?}", other),
-    };
+    let refused = a.list().await.refused;
     assert!(
         refused
             .iter()
@@ -621,44 +572,20 @@ async fn a_dead_code_is_refused_and_nothing_is_kept() {
 async fn a_used_invitation_taken_up_again_is_refused() {
     let (a, b) = pair(IpAddr::V4(Ipv4Addr::LOCALHOST)).await;
     let (a_key, b_key) = (a.key(), b.key());
-    let invite = match a
-        .request(Request::Invite {
-            key: None,
-            name: Some("b".to_string()),
-            expose: vec![],
-        })
-        .await
-    {
-        Response::Invite(i) => i,
-        other => panic!("expected an invitation, got {:?}", other),
-    };
-    let take_up = || {
-        b.request(Request::Accept {
-            wait: true,
-            handle: invite.clone(),
-            name: Some("a".to_string()),
-        })
-    };
-    match take_up().await {
-        Response::Accepted(Accepted::Joined { .. }) => {}
-        other => panic!("expected joined, got {:?}", other),
-    }
+    let invite = a.invite(Some("b"), vec![]).await;
+    assert!(matches!(
+        b.join(&invite, Some("a")).await,
+        Accepted::Joined { .. }
+    ));
     until(20, || sees_online(&a, &b_key, "b")).await;
 
     b.request(Request::Forget {
         peer: a_key.clone(),
     })
     .await;
-    match take_up().await {
-        Response::Accepted(Accepted::Refused { reason }) => {
-            assert_eq!(reason, "not authorized")
-        }
-        other => panic!("expected refused, got {:?}", other),
-    }
+    assert_eq!(b.join(&invite, Some("a")).await, refused());
     assert!(b.daemon.peers().list().await.is_empty());
-    let Response::List(list) = a.request(Request::List).await else {
-        panic!("list failed");
-    };
+    let list = a.list().await;
     assert!(
         !list.peers.iter().any(|p| p.key == b_key),
         "a still knows b: {:?}",
@@ -677,37 +604,18 @@ async fn a_used_invitation_taken_up_again_is_refused() {
 async fn a_joined_peer_reconnects_without_its_code() {
     let (a, b) = pair(IpAddr::V4(Ipv4Addr::LOCALHOST)).await;
     let (a_key, b_key) = (a.key(), b.key());
-    let invite = match a
-        .request(Request::Invite {
-            key: None,
-            name: Some("b".to_string()),
-            expose: vec![],
-        })
-        .await
-    {
-        Response::Invite(i) => i,
-        other => panic!("expected an invitation, got {:?}", other),
-    };
-    match b
-        .request(Request::Accept {
-            wait: true,
-            handle: invite,
-            name: Some("a".to_string()),
-        })
-        .await
-    {
-        Response::Accepted(Accepted::Joined { .. }) => {}
-        other => panic!("expected joined, got {:?}", other),
-    }
+    let invite = a.invite(Some("b"), vec![]).await;
+    assert!(matches!(
+        b.join(&invite, Some("a")).await,
+        Accepted::Joined { .. }
+    ));
     until(20, || sees_online(&a, &b_key, "b")).await;
 
     a.daemon.peers().sever(&b.daemon.endpoint().id()).await;
     tokio::time::sleep(Duration::from_secs(1)).await;
     until(20, || sees_online(&a, &b_key, "b")).await;
     until(20, || sees_online(&b, &a_key, "a")).await;
-    let Response::List(list) = a.request(Request::List).await else {
-        panic!("list failed");
-    };
+    let list = a.list().await;
     assert!(
         !list.refused.iter().any(|r| r.key == b_key),
         "{:?}",
@@ -722,48 +630,19 @@ async fn a_joined_peer_reconnects_without_its_code() {
 async fn a_restart_with_the_used_invitation_stays_in() {
     let (a, b) = pair(IpAddr::V4(Ipv4Addr::LOCALHOST)).await;
     let (a_key, b_key) = (a.key(), b.key());
-    let invite = match a
-        .request(Request::Invite {
-            key: None,
-            name: Some("b".to_string()),
-            expose: vec![],
-        })
-        .await
-    {
-        Response::Invite(i) => i,
-        other => panic!("expected an invitation, got {:?}", other),
-    };
-    match b
-        .request(Request::Accept {
-            wait: true,
-            handle: invite.clone(),
-            name: Some("a".to_string()),
-        })
-        .await
-    {
-        Response::Accepted(Accepted::Joined { .. }) => {}
-        other => panic!("expected joined, got {:?}", other),
-    }
+    let invite = a.invite(Some("b"), vec![]).await;
+    assert!(matches!(
+        b.join(&invite, Some("a")).await,
+        Accepted::Joined { .. }
+    ));
     until(20, || sees_online(&a, &b_key, "b")).await;
 
     let b = restart(b, &[&a], false).await;
-    match b
-        .request(Request::Accept {
-            wait: false,
-            handle: invite,
-            name: None,
-        })
-        .await
-    {
-        Response::Ok => {}
-        other => panic!("accept failed: {:?}", other),
-    }
+    b.accept(&invite, None).await;
     until(20, || sees_online(&b, &a_key, "a")).await;
     until(20, || sees_online(&a, &b_key, "b")).await;
     tokio::time::sleep(Duration::from_secs(1)).await;
-    let Response::List(list) = a.request(Request::List).await else {
-        panic!("list failed");
-    };
+    let list = a.list().await;
     assert!(
         list.peers.iter().any(|p| p.key == b_key),
         "a forgot b: {:?}",
@@ -782,23 +661,8 @@ async fn an_unnamed_peer_still_gets_a_name() {
     let (a, b) = pair(IpAddr::V4(Ipv4Addr::LOCALHOST)).await;
 
     // Neither side passes --as.
-    let invite = match a
-        .request(Request::Invite {
-            key: None,
-            name: None,
-            expose: vec![port],
-        })
-        .await
-    {
-        Response::Invite(i) => i,
-        other => panic!("expected an invitation, got {:?}", other),
-    };
-    b.request(Request::Accept {
-        wait: false,
-        handle: invite,
-        name: None,
-    })
-    .await;
+    let invite = a.invite(None, vec![port]).await;
+    b.accept(&invite, None).await;
 
     bound_addr(&b, port).await;
 
@@ -936,9 +800,7 @@ async fn at_localhost_a_free_port_keeps_its_number() {
 
 /// Whether `d` lists the peer `key` as online, under `name`.
 async fn sees_online(d: &TestDaemon, key: &str, name: &str) -> Option<()> {
-    let Response::List(list) = d.request(Request::List).await else {
-        return None;
-    };
+    let list = d.list().await;
     let p = list.peers.iter().find(|p| p.key == key)?;
     (p.online && p.name.as_deref() == Some(name)).then_some(())
 }
@@ -1018,17 +880,7 @@ async fn a_rename_by_accept_moves_the_dns_name() {
     bound_addr(&b, port).await;
     let ip = b.daemon.peers().resolve_name("a").await.unwrap();
 
-    match b
-        .request(Request::Accept {
-            handle: a.key(),
-            name: Some("laptop".into()),
-            wait: false,
-        })
-        .await
-    {
-        Response::Ok => {}
-        other => panic!("accept failed: {:?}", other),
-    }
+    b.accept(&a.key(), Some("laptop")).await;
 
     let a_key = a.key();
     until(5, || sees_online(&b, &a_key, "laptop")).await;
@@ -1043,28 +895,8 @@ async fn a_rename_by_accept_moves_the_dns_name() {
 async fn an_old_surface_name_becomes_the_peers_name() {
     let port = free_port();
     let (a, b) = pair_at_localhost().await;
-    let invite = match a
-        .request(Request::Invite {
-            key: None,
-            name: Some("b".into()),
-            expose: vec![],
-        })
-        .await
-    {
-        Response::Invite(i) => i,
-        other => panic!("expected an invitation, got {:?}", other),
-    };
-    match b
-        .request(Request::Accept {
-            handle: invite,
-            name: None,
-            wait: false,
-        })
-        .await
-    {
-        Response::Ok => {}
-        other => panic!("accept failed: {:?}", other),
-    }
+    let invite = a.invite(Some("b"), vec![]).await;
+    b.accept(&invite, None).await;
     a.request(Request::Expose {
         port,
         to: vec![b.key()],
@@ -1117,18 +949,14 @@ async fn a_grant_survives_a_restart() {
 
     let b = restart(b, &[&a], false).await;
 
-    let Response::List(list) = b.request(Request::List).await else {
-        panic!("list failed");
-    };
+    let list = b.list().await;
     assert!(
         list.grants.iter().any(|g| g.port == 4321 && g.to == a_key),
         "the grant was lost: {:?}",
         list.grants
     );
     until(20, || async {
-        let Response::List(list) = a.request(Request::List).await else {
-            return None;
-        };
+        let list = a.list().await;
         let p = list.peers.iter().find(|p| p.key == b_key)?;
         p.they_expose.contains(&4321).then_some(())
     })
@@ -1254,9 +1082,7 @@ async fn at_localhost_a_port_keeps_its_number_across_a_restart() {
 
 /// Whether `d` lists the peer `key` as online and awake.
 async fn sees_awake(d: &TestDaemon, key: &str) -> Option<()> {
-    let Response::List(list) = d.request(Request::List).await else {
-        return None;
-    };
+    let list = d.list().await;
     let p = list.peers.iter().find(|p| p.key == key)?;
     (p.online && !p.asleep).then_some(())
 }
@@ -1295,9 +1121,7 @@ async fn a_message_from_a_newer_peer_is_dropped() {
 /// Whether `d` lists the peer `key` as asleep and offline, and is not
 /// trying to reach it.
 async fn sees_asleep(d: &TestDaemon, key: &str) -> Option<()> {
-    let Response::List(list) = d.request(Request::List).await else {
-        return None;
-    };
+    let list = d.list().await;
     let p = list.peers.iter().find(|p| p.key == key)?;
     (!p.online && p.asleep && !p.dialing).then_some(())
 }
@@ -1371,9 +1195,7 @@ async fn a_plain_stop_says_no_goodbye() {
         (a.daemon.peers().dial_attempts(&b_id) > a_dialed).then_some(())
     })
     .await;
-    let Response::List(list) = a.request(Request::List).await else {
-        panic!("no list");
-    };
+    let list = a.list().await;
     assert!(!list.peers.iter().find(|p| p.key == b_key).unwrap().asleep);
 
     let b = restart(b, &[&a], false).await;
@@ -1390,9 +1212,7 @@ async fn a_peer_being_redialed_lists_as_dialing() {
     let (a_key, b_key) = (a.key(), b.key());
     until(20, || sees_awake(&a, &b_key)).await;
     until(20, || sees_awake(&b, &a_key)).await;
-    let Response::List(list) = a.request(Request::List).await else {
-        panic!("no list");
-    };
+    let list = a.list().await;
     assert!(!list.peers.iter().find(|p| p.key == b_key).unwrap().dialing);
 
     let TestDaemon {
@@ -1403,9 +1223,7 @@ async fn a_peer_being_redialed_lists_as_dialing() {
     daemon.endpoint().close().await;
 
     until(10, || async {
-        let Response::List(list) = a.request(Request::List).await else {
-            return None;
-        };
+        let list = a.list().await;
         let p = list.peers.iter().find(|p| p.key == b_key)?;
         (!p.online && p.dialing).then_some(())
     })
@@ -1423,17 +1241,7 @@ async fn a_fresh_invitation_replaces_a_refused_one() {
 
     // A code `a` never issued stands in for one that expired.
     let stale = format!("{}.{}", a_key, "00".repeat(16));
-    match b
-        .request(Request::Accept {
-            wait: false,
-            handle: stale,
-            name: Some("old".to_string()),
-        })
-        .await
-    {
-        Response::Ok => {}
-        other => panic!("accept failed: {:?}", other),
-    }
+    b.accept(&stale, Some("old")).await;
     tokio::time::sleep(Duration::from_secs(2)).await;
     assert!(sees_online(&a, &b_key, "b").await.is_none());
 

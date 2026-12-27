@@ -8,6 +8,7 @@
 //! and a refused code ends the attempt instead of retrying it.
 
 use super::session::Refusal;
+use crate::protocol::Accepted;
 
 /// What the accepting side has heard from a peer, as `accept` watches it.
 #[derive(Clone, Default, Debug, PartialEq, Eq)]
@@ -20,17 +21,6 @@ pub struct Joining {
     /// The inviter turned us away, but we keep trying: we presented no code,
     /// so it may yet invite our key
     pub turned_away: Option<String>,
-}
-
-/// What `accept` tells the person who ran it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Verdict {
-    /// The peer let us in. Its ports are whatever it announced.
-    Joined,
-    /// The peer refused the invitation. Nothing is kept.
-    Refused(String),
-    /// No answer in time. The peer stays saved and is dialed with backoff.
-    Pending { turned_away: Option<String> },
 }
 
 /// Whether a close `reason` is the other side turning us away, rather than a
@@ -52,25 +42,24 @@ pub fn refusal_ends_invitation(reason: &[u8], presented_code: bool) -> bool {
     presented_code && reason == Refusal::NotAuthorized.as_str().as_bytes()
 }
 
-/// `accept`'s answer, given what it has heard since it started (`baseline`
-/// announces), or None to keep waiting. Once the wait is up, a peer we are
-/// connected to has joined with what it has; one we never reached is pending.
-pub fn verdict(now: &Joining, baseline: u64, timed_out: bool, connected: bool) -> Option<Verdict> {
-    if let Some(reason) = &now.ended {
-        return Some(Verdict::Refused(reason.clone()));
+impl Joining {
+    /// Whether the peer has let us in or refused us since `baseline` announces.
+    pub fn answered(&self, baseline: u64) -> bool {
+        self.ended.is_some() || self.announces > baseline
     }
-    if now.announces > baseline {
-        return Some(Verdict::Joined);
+
+    /// What `accept` says once the peer has answered or the wait is up. A peer
+    /// we are connected to by then has `joined` with what it has; one we never
+    /// reached is pending.
+    pub fn outcome(self, baseline: u64, connected: bool, joined: Accepted) -> Accepted {
+        match self.ended {
+            Some(reason) => Accepted::Refused { reason },
+            None if self.announces > baseline || connected => joined,
+            None => Accepted::Pending {
+                turned_away: self.turned_away,
+            },
+        }
     }
-    if !timed_out {
-        return None;
-    }
-    if connected {
-        return Some(Verdict::Joined);
-    }
-    Some(Verdict::Pending {
-        turned_away: now.turned_away.clone(),
-    })
 }
 
 #[cfg(test)]
@@ -78,6 +67,13 @@ mod tests {
     use super::*;
 
     const NOT_AUTHORIZED: &[u8] = b"not authorized";
+
+    fn joined() -> Accepted {
+        Accepted::Joined {
+            name: "demo".into(),
+            ports: vec![],
+        }
+    }
 
     #[test]
     fn a_refused_code_ends_the_attempt() {
@@ -115,8 +111,9 @@ mod tests {
             announces: 3,
             ..Default::default()
         };
-        assert_eq!(verdict(&now, 2, false, true), Some(Verdict::Joined));
-        assert_eq!(verdict(&now, 3, false, true), None);
+        assert!(!now.answered(3));
+        assert!(now.answered(2));
+        assert_eq!(now.outcome(2, false, joined()), joined());
     }
 
     #[test]
@@ -126,25 +123,25 @@ mod tests {
             ended: Some("not authorized".into()),
             turned_away: None,
         };
+        assert!(now.answered(0));
         assert_eq!(
-            verdict(&now, 0, false, false),
-            Some(Verdict::Refused("not authorized".into()))
+            now.outcome(0, false, joined()),
+            Accepted::Refused {
+                reason: "not authorized".into()
+            }
         );
     }
 
     #[test]
     fn out_of_time_and_connected_is_joined_with_what_it_has() {
-        assert_eq!(
-            verdict(&Joining::default(), 0, true, true),
-            Some(Verdict::Joined)
-        );
+        assert_eq!(Joining::default().outcome(0, true, joined()), joined());
     }
 
     #[test]
     fn out_of_time_and_never_reached_is_pending() {
         assert_eq!(
-            verdict(&Joining::default(), 0, true, false),
-            Some(Verdict::Pending { turned_away: None })
+            Joining::default().outcome(0, false, joined()),
+            Accepted::Pending { turned_away: None }
         );
     }
 
@@ -155,10 +152,10 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            verdict(&now, 0, true, false),
-            Some(Verdict::Pending {
+            now.outcome(0, false, joined()),
+            Accepted::Pending {
                 turned_away: Some("not authorized".into())
-            })
+            }
         );
     }
 }
