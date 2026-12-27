@@ -209,7 +209,10 @@ struct WebView: PageRepresentable {
                 }
                 return
             }
-            if parent.shown == parent.url, let secure = Peer.secureRetry(for: parent.url) {
+            // By the address that failed, not `shown`: a page tried again
+            // after both failed starts over at http, with `shown` at https.
+            let tried = Coordinator.failedURL(error) ?? parent.shown
+            if tried == parent.url, let secure = Peer.secureRetry(for: parent.url) {
                 parent.shown = secure
                 view.load(URLRequest(url: secure))
                 return
@@ -225,8 +228,9 @@ struct WebView: PageRepresentable {
         // A port's page is kept while the app runs, as a browser keeps a tab:
         // out to the main screen and back in finds it where you left it, not
         // reloaded at the port's front page.
+        // One whose page never loaded is empty, so `updateView` loads it.
         if let kept = Tabs.views[url] {
-            context.coordinator.loaded = url
+            if kept.url != nil { context.coordinator.loaded = url }
             nav.attach(kept)
             kept.navigationDelegate = context.coordinator
             kept.uiDelegate = context.coordinator
@@ -386,7 +390,7 @@ public struct PortPage: View {
                 .disabled(!nav.canGoForward)
                 .accessibilityIdentifier("forward")
                 Spacer()
-                Button { nav.view?.reload() } label: {
+                Button { nav.view.map { Tabs.reload($0, home: url) } } label: {
                     Label("Reload", systemImage: "arrow.clockwise")
                 }
                 .accessibilityIdentifier("reload")
@@ -426,16 +430,21 @@ final class PageNav {
 enum Tabs {
     static var views: [URL: WKWebView] = [:]
 
-    #if os(macOS)
-    /// Load the page in the front window again. One that has never loaded has
-    /// no address of its own yet, so it starts from its port's front page.
-    static func reloadFront() {
-        guard let window = NSApp.keyWindow, let (home, view) = views.first(where: { $0.value.window === window }) else { return }
+    /// Load a page again. One that has never loaded has no address of its own
+    /// yet, so it starts from its port's front page, `home`.
+    static func reload(_ view: WKWebView, home: URL) {
         if view.url == nil {
             view.load(URLRequest(url: home))
         } else {
             view.reload()
         }
+    }
+
+    #if os(macOS)
+    /// Load the page in the front window again.
+    static func reloadFront() {
+        guard let window = NSApp.keyWindow, let (home, view) = views.first(where: { $0.value.window === window }) else { return }
+        reload(view, home: home)
     }
     #endif
 }
