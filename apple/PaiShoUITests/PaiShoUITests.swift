@@ -253,6 +253,56 @@ final class PaiShoUITests: XCTestCase {
         XCTAssertTrue(back.isEnabled, "the page's history was lost")
     }
 
+    /// A page that failed to load loads once its server is back: with Reload,
+    /// and by going out to the main screen and in again. PAI_SHO_SWITCH is an
+    /// address on this Mac whose /up and /down start and stop the port's
+    /// server.
+    func testLoadsAfterAFailure() throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let invite = env["PAI_SHO_INVITE"], let port = env["PAI_SHO_PORT"],
+              let expect = env["PAI_SHO_EXPECT"], let control = env["PAI_SHO_SWITCH"]
+        else { throw XCTSkip("set TEST_RUNNER_PAI_SHO_INVITE, _PORT, _EXPECT and _SWITCH") }
+        func turn(_ way: String) throws {
+            _ = try Data(contentsOf: XCTUnwrap(URL(string: control + way)))
+        }
+        try turn("/down")
+
+        let app = XCUIApplication()
+        app.launchArguments = ["-invite", invite]
+        app.launch()
+        let name = app.textFields["name"]
+        if name.waitForExistence(timeout: 10) {
+            name.tap()
+            name.typeText("mac")
+            app.buttons["Accept"].tap()
+        }
+        let row = app.buttons["port-\(port)"]
+        let failed = app.staticTexts["The page did not load"]
+        let page = app.webViews.staticTexts[expect]
+        XCTAssertTrue(row.waitForExistence(timeout: 60), "port \(port) never listed")
+        row.tap()
+        XCTAssertTrue(failed.waitForExistence(timeout: 40), "the page did not fail")
+        try turn("/up")
+        app.buttons["reload"].tap()
+        XCTAssertTrue(page.waitForExistence(timeout: 15), "Reload did not load it")
+        attach(app, "after-reload")
+
+        // A fresh start, as the page has loaded in this one.
+        try turn("/down")
+        app.terminate()
+        app.launchArguments = []
+        app.launch()
+        XCTAssertTrue(row.waitForExistence(timeout: 60), "port \(port) not listed again")
+        row.tap()
+        XCTAssertTrue(failed.waitForExistence(timeout: 40), "the page did not fail again")
+        app.buttons["peers"].tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "did not reach the main screen")
+        try turn("/up")
+        row.tap()
+        XCTAssertTrue(page.waitForExistence(timeout: 15), "the page stayed empty")
+        attach(app, "in-again")
+    }
+
     /// Out to the main screen from another page of the site and back in:
     /// that page, not the port's front page.
     func testKeepsTheTabAcrossPages() throws {
