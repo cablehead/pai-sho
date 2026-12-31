@@ -1,47 +1,48 @@
-# The Service Behind a Port Learns Which Device Connected
+# Tell a Service Which Device Connected
 
 This is a design. None of it is built.
 
 ## Context
 
-A grant decides which device may reach a port ([0001](0001-directed-grants.md)).
-Once the grant allows it, pai-sho opens a TCP connection to the service and
-copies bytes in both directions. The service sees every connection come from
-127.0.0.1, so it cannot tell the devices apart.
+Port 9001 on this machine is exposed to two devices, `rok` and `tab`
+([0001](0001-directed-grants.md)). When either one connects, pai-sho opens a TCP
+connection to the service on 127.0.0.1:9001 and copies bytes both ways. The
+service sees two connections from 127.0.0.1 and cannot tell which one is `rok`.
 
 The [PROXY protocol](https://www.haproxy.org/download/3.2/doc/proxy-protocol.txt)
-is a short header that a forwarder writes at the start of a TCP connection,
-before any of the client's bytes. It carries the client's address. Version 2 can
-also carry typed values, and types 0xE0 to 0xEF are reserved for an application's
-own use. pai-sho can write the header without reading what it forwards, so it
-works for TLS and for protocols other than HTTP.
+is a way to pass this on. pai-sho would write a short header at the start of the
+TCP connection, ahead of the device's bytes, with the device's address in it.
+Version 2 of the protocol has room for other values, and leaves types 0xE0 to
+0xEF for applications to use. nginx, HAProxy, Envoy and Caddy can read the
+header. It goes in front of any TCP traffic, so it works for TLS and for
+protocols other than HTTP.
 
 ## Decision
 
-**A new command, `port`, says how the service on a port expects a connection to
-start.**
+### Turning it on
 
-```
+```bash
 pai-sho port 9001 --proxy-protocol
 pai-sho expose 9001 --to rok
 ```
 
-Every new tunnel to 9001 then starts with a version 2 header, whichever device it
-came from. `pai-sho port 9001 --plain` turns it off. `list` shows which ports
-have it.
+`port` is a new command. After the first line, every new connection to 9001
+starts with a version 2 header. `pai-sho port 9001 --plain` turns it off, and
+`pai-sho list` shows which ports have it on.
 
-The setting is not on `expose`, because it is a property of the service and
-`expose` says who may reach it. A service that expects the header refuses a
-connection without it, and one that does not expect it reads it as garbage.
+The command works while the daemon runs, before or after the port is exposed.
+Connections that are already open do not change. The daemon saves the setting
+with the grants, so it is still on after a restart.
 
-It is not a daemon option either. Services come and go while the daemon runs, and
-restarting the daemon drops every tunnel. So `port` works at any time, on a port
-with grants or without. It applies to tunnels opened after it, and open ones carry
-on as they were. The daemon saves it next to the grants, so it holds across a
-restart.
+A flag on `expose` would let the setting differ from one device to the next, and
+the service needs it to be the same for all of them. A service that expects the
+header refuses a connection without it, and a service that does not expect it
+takes the header for part of the request. A daemon option would need a restart to
+change, and a restart drops every open connection.
 
-**The header carries the device's key as text in type 0xE0.** The value is the
-key as `pai-sho list` prints it: 64 hex characters. For a device at 10.99.1.7:
+### The header
+
+For a device at 10.99.1.7:
 
 | field | value | bytes |
 |---|---|---|
@@ -50,36 +51,46 @@ key as `pai-sho list` prints it: 64 hex characters. For a device at 10.99.1.7:
 | destination | 127.0.0.1:9001 | 6 |
 | type 0xE0 | 6ec1492c...7ae70 | 67 |
 
-That is 95 bytes. The source port is 0 because a tunnel has no TCP port on the
-device's side.
+Type 0xE0 is the device's key, as the 64 hex characters that `pai-sho list`
+prints. It is the key the device proved it holds when it connected to the daemon.
+The source port is 0 because the device has no TCP port for the connection.
 
-The raw key would be 32 bytes, but a config file could not use it safely. nginx
-hands the value over as it arrived, and a raw key can contain a newline or a zero
-byte, which cannot go in an HTTP header. Envoy replaces bytes that are not valid
-UTF-8 with `!` unless told to use base64.
+The key could be sent as 32 raw bytes, but those can include a newline or a zero
+byte. nginx passes the value on unchanged, and neither is allowed in an HTTP
+header. Envoy replaces bytes that are not valid UTF-8 with `!` unless it is told
+to use base64.
 
-**A device gets an address the first time it opens a tunnel to one of these
-ports.** Today a device gets one when it first exposes a port to us
-([0005](0005-auto-project-and-owned-resolver.md)), so a phone that only connects
-has none. The header needs one: nginx ignores the values in a header that has no
-address. The address comes from the same range as any other surface and is saved
-the same way, so the device keeps it.
+`handle_tunnel` in `src/tunnel.rs` would write the header as soon as it connects
+to the service, before it copies anything from the device. If a device sends a
+PROXY header of its own, the service receives it after pai-sho's, as ordinary
+data.
 
-**pai-sho writes the header in one write, before it copies anything from the
-device.** `handle_tunnel` in `src/tunnel.rs` does this right after it connects.
-The key is the one the device proved it holds when it connected to the daemon.
-Anything the device sends comes after the header, so a device cannot supply its
-own.
+### Devices without an address
 
-**`port --proxy-protocol` is refused while `--host` is IPv6.** The header holds two
-addresses of the same family, and surfaces are IPv4. A daemon started with an IPv6
-`--host` refuses to start while a saved port has the header on.
+nginx ignores the key in a header that has no address, so the device needs one.
+Today a device gets an address when it first exposes a port to this machine
+([0005](0005-auto-project-and-owned-resolver.md)). A phone that only connects to
+ports here has none.
+
+With this design, such a device gets an address the first time it connects to a
+port with the header on. The address comes from the same range as the others, and
+the daemon saves it, so the device keeps it.
+
+### IPv6
+
+Both addresses in the header have to be IPv4 or both IPv6, and pai-sho gives
+devices IPv4 addresses. `port --proxy-protocol` is refused while the daemon runs
+with an IPv6 `--host`. A daemon with an IPv6 `--host` does not start if a saved
+port has the header on.
 
 ## Reading the key
 
-nginx, from 1.23.2, passes it to an app as a request header:
+These settings come from each project's documentation and source. They have not
+been tried with a header from pai-sho.
 
-```
+nginx, from 1.23.2, can pass the key to an app as a request header:
+
+```nginx
 server {
     listen 127.0.0.1:9001 proxy_protocol;
     location / {
@@ -89,9 +100,9 @@ server {
 }
 ```
 
-HAProxy:
+HAProxy can do the same:
 
-```
+```haproxy
 frontend app
     mode http
     bind 127.0.0.1:9001 accept-proxy
@@ -99,23 +110,22 @@ frontend app
     default_backend app
 ```
 
-Both replace an `X-Pai-Sho-Key` that the device sent itself. Envoy's
-`proxy_protocol` listener filter stores the value where its access rules can
-match it, given a rule with `tlv_type: 0xE0`. Caddy reads the address and has no
-option for the other values. These come from each project's documentation and
-source, and have not been run against a pai-sho header.
+If the device sent an `X-Pai-Sho-Key` header itself, both replace it.
+
+In Envoy, a rule with `tlv_type: 0xE0` on the `proxy_protocol` listener filter
+stores the key where access rules can match it. Caddy reads the address and has
+no option for the other values.
 
 ## Tradeoffs
 
-- **Any program on the machine can claim to be any device.** The service trusts
-  a header from 127.0.0.1, and pai-sho is not the only program that can connect
-  from there. A service that has to keep local programs out needs another check.
-- **The port stops working for direct local use.** `curl 127.0.0.1:9001` fails,
-  because it sends no header.
-- **The setting stays with the port number.** If a different service takes over the
-  port, it gets a header it does not expect until `port --plain`.
-- **The order matters once.** A device that connects after `expose` and before
-  `port` gets no header, and the service refuses it. Running `port` first avoids
-  this.
-- **More devices take up addresses.** The range holds 253. When it is full, a
-  device with no address is refused on these ports, and the log says why.
+- Any program on this machine can connect to 127.0.0.1:9001 and send a header with
+  any key in it. If the service has to keep local programs out, it needs another
+  check.
+- `curl 127.0.0.1:9001` stops working, unless it is run with
+  `--haproxy-protocol` to send a header of its own.
+- If a different service starts using 9001, it gets the header too, until someone
+  runs `pai-sho port 9001 --plain`.
+- If `expose` is run before `port`, a device that connects in between gets no
+  header, and the service refuses the connection. Running `port` first avoids it.
+- There are 253 addresses in the range. Once they are all taken, a device without
+  one is refused on these ports, and the log says why.
