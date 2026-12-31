@@ -4,25 +4,21 @@ This is a design. None of it is built.
 
 ## Context
 
-A web app runs on port 9001 of a computer. Its owner lets a phone and a laptop
-open it through pai-sho.
-
-The phone never connects to the app itself. It connects to pai-sho on the
-computer, and pai-sho connects to the app on 127.0.0.1:9001. The laptop's
-connection is made the same way. The app sees both come from 127.0.0.1, and
-nothing in them proves which device it is. If the app needs to know, it has to
+A web app on port 9001 is accessible through pai-sho from two devices, a phone
+and a laptop. The app cannot be sure which of them it is serving, because pai-sho
+makes every connection to it from 127.0.0.1. If the app needs to know, it has to
 add a sign-in of its own.
 
-pai-sho does know. Each device has a key, and proves it holds that key when it
-connects ([0001](0001-directed-grants.md)). pai-sho has no way to tell the app.
+pai-sho does know: each device proves who it is with its key when it connects
+([0001](0001-directed-grants.md)).
 
-The [PROXY protocol](https://www.haproxy.org/download/3.2/doc/proxy-protocol.txt)
-is a way to tell it. pai-sho would write a short header at the start of each
-connection to the app, ahead of the device's bytes, with the device's address in
-it. Version 2 of the protocol has room for other values, and leaves types 0xE0
-to 0xEF for applications to use. nginx, HAProxy, Envoy and Caddy can read the
-header. It goes in front of any TCP traffic, so it works for TLS and for
-protocols other than HTTP.
+pai-sho could tell the app with the
+[PROXY protocol](https://www.haproxy.org/download/3.2/doc/proxy-protocol.txt), a
+short header at the start of each connection. The header holds the device's
+address. Version 2 of the protocol has room for other values, and leaves types
+0xE0 to 0xEF for applications to use. nginx, HAProxy, Envoy and Caddy can read
+the header. It works in front of any TCP traffic, including TLS and protocols
+other than HTTP.
 
 ## Decision
 
@@ -59,8 +55,8 @@ For a device at 10.99.1.7:
 | type 0xE0 | 6ec1492c...7ae70 | 67 |
 
 Type 0xE0 is the device's key, as the 64 hex characters that `pai-sho list`
-prints. It is the key the device proved it holds when it connected to the daemon.
-The source port is 0 because the device has no TCP port for the connection.
+prints. The source port is 0 because the device has no TCP port for the
+connection.
 
 The key could be sent as 32 raw bytes, but those can include a newline or a zero
 byte. nginx passes the value on unchanged, and neither is allowed in an HTTP
