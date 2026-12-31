@@ -1,19 +1,26 @@
-# Tell a Service Which Device Connected
+# Tell an App Which Device Connected
 
 This is a design. None of it is built.
 
 ## Context
 
-Port 9001 on this machine is exposed to two devices, `rok` and `tab`
-([0001](0001-directed-grants.md)). When either one connects, pai-sho opens a TCP
-connection to the service on 127.0.0.1:9001 and copies bytes both ways. The
-service sees two connections from 127.0.0.1 and cannot tell which one is `rok`.
+A web app runs on port 9001 of a computer. Its owner lets a phone and a laptop
+open it through pai-sho.
+
+The phone never connects to the app itself. It connects to pai-sho on the
+computer, and pai-sho connects to the app on 127.0.0.1:9001. The laptop's
+connection is made the same way. The app sees both come from 127.0.0.1, and
+nothing in them proves which device it is. If the app needs to know, it has to
+add a sign-in of its own.
+
+pai-sho does know. Each device has a key, and proves it holds that key when it
+connects ([0001](0001-directed-grants.md)). pai-sho has no way to tell the app.
 
 The [PROXY protocol](https://www.haproxy.org/download/3.2/doc/proxy-protocol.txt)
-is a way to pass this on. pai-sho would write a short header at the start of the
-TCP connection, ahead of the device's bytes, with the device's address in it.
-Version 2 of the protocol has room for other values, and leaves types 0xE0 to
-0xEF for applications to use. nginx, HAProxy, Envoy and Caddy can read the
+is a way to tell it. pai-sho would write a short header at the start of each
+connection to the app, ahead of the device's bytes, with the device's address in
+it. Version 2 of the protocol has room for other values, and leaves types 0xE0
+to 0xEF for applications to use. nginx, HAProxy, Envoy and Caddy can read the
 header. It goes in front of any TCP traffic, so it works for TLS and for
 protocols other than HTTP.
 
@@ -23,7 +30,7 @@ protocols other than HTTP.
 
 ```bash
 pai-sho port 9001 --proxy-protocol
-pai-sho expose 9001 --to rok
+pai-sho expose 9001 --to phone
 ```
 
 `port` is a new command. After the first line, every new connection to 9001
@@ -35,8 +42,8 @@ Connections that are already open do not change. The daemon saves the setting
 with the grants, so it is still on after a restart.
 
 A flag on `expose` would let the setting differ from one device to the next, and
-the service needs it to be the same for all of them. A service that expects the
-header refuses a connection without it, and a service that does not expect it
+the app needs it to be the same for all of them. An app that expects the
+header refuses a connection without it, and an app that does not expect it
 takes the header for part of the request. A daemon option would need a restart to
 change, and a restart drops every open connection.
 
@@ -61,8 +68,8 @@ header. Envoy replaces bytes that are not valid UTF-8 with `!` unless it is told
 to use base64.
 
 `handle_tunnel` in `src/tunnel.rs` would write the header as soon as it connects
-to the service, before it copies anything from the device. If a device sends a
-PROXY header of its own, the service receives it after pai-sho's, as ordinary
+to the app, before it copies anything from the device. If a device sends a
+PROXY header of its own, the app receives it after pai-sho's, as ordinary
 data.
 
 ### Devices without an address
@@ -119,13 +126,13 @@ no option for the other values.
 ## Tradeoffs
 
 - Any program on this machine can connect to 127.0.0.1:9001 and send a header with
-  any key in it. If the service has to keep local programs out, it needs another
+  any key in it. If the app has to keep local programs out, it needs another
   check.
 - `curl 127.0.0.1:9001` stops working, unless it is run with
   `--haproxy-protocol` to send a header of its own.
-- If a different service starts using 9001, it gets the header too, until someone
+- If a different app starts using 9001, it gets the header too, until someone
   runs `pai-sho port 9001 --plain`.
 - If `expose` is run before `port`, a device that connects in between gets no
-  header, and the service refuses the connection. Running `port` first avoids it.
+  header, and the app refuses the connection. Running `port` first avoids it.
 - There are 253 addresses in the range. Once they are all taken, a device without
   one is refused on these ports, and the log says why.
